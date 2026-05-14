@@ -10,10 +10,24 @@ never diverge much from reality.
 ```
 GET  /api/stats/<issn>     200 { issn, source_id, source_name, total_works,
                                   schema_version, created_at, updated_at,
-                                  aggregation }
+                                  aggregation,
+                                  pps_aggregation,         (v0.3+, may be null)
+                                  pps_version_used,         "
+                                  pps_updated_at,           "
+                                  pps_dataset: { version, count, loaded_at } }
                            404 if not cached
 POST /api/stats/<issn>     201 on store, 400/413/429 on rejection
+                           body: { source_id, source_name, aggregation,
+                                   paper_meta? }       (v0.3+: paper_meta is
+                                                        an array of
+                                                        {doi, year, countries[],
+                                                         institutions:[{country,
+                                                         name}]} — used to
+                                                        compute pps_aggregation
+                                                        in-line, never persisted)
 GET  /api/stats            200 list of cached ISSNs (debug)
+GET  /api/pps/version      200 { version, count, loaded_at }   (v0.3+)
+                           404 if no PPS dataset loaded
 GET  /healthz              200 'ok'
 ```
 
@@ -77,6 +91,34 @@ during dev. In production it uses `https://ach4l.pythonanywhere.com`.
    — should return `ok`.
 
 The SQLite file `cache.db` is created on first request next to `app.py`.
+
+## Loading / refreshing the PPS dataset (v0.3+)
+
+The PPS table (`pps_papers`) is loaded from a **slim, gzipped CSV** produced
+locally with `scripts/slim_pps.py`:
+
+```powershell
+# Locally — turn the full PPS export (~190 MB) into a slim, gzipped CSV (~10 MB)
+python scripts/slim_pps.py path/to/all_problematic_papers_YYYY-MM-DD.csv
+# -> writes all_problematic_papers_YYYY-MM-DD.slim.csv.gz next to it
+```
+
+Upload that .gz to PythonAnywhere via the Files tab (well under the 100 MB
+upload cap), then in a Bash console:
+
+```bash
+cd ~/journal-trends-backend
+python scripts/load_pps.py all_problematic_papers_YYYY-MM-DD.slim.csv.gz
+```
+
+`load_pps.py` truncates and re-bulk-loads `pps_papers` (≈25 s for 1.2 M rows),
+and updates `meta` with `pps_version`, `pps_count`, `pps_loaded_at`. The date
+in the filename becomes the dataset version visible in the frontend status line.
+
+> **Stale cached aggregations:** v0.3.0 does *not* automatically recompute
+> per-ISSN PPS aggregations when the dataset is refreshed — they keep their
+> old `pps_version_used`. The frontend surfaces the drift in amber. Automatic
+> re-compute is on the roadmap for v0.4.
 
 ## Resetting the cache
 

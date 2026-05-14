@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-05-14
+
+### Added
+- **PPS dataset table** `pps_papers (doi PRIMARY KEY, detectors)` and
+  global key/value `meta` table (`pps_version`, `pps_count`, `pps_loaded_at`).
+- **`scripts/slim_pps.py`** — turns the full PPS export (~190 MB CSV) into a
+  slim, gzipped CSV (`doi`, `detectors`) ready for PythonAnywhere upload
+  (~10 MB).
+- **`scripts/load_pps.py`** — bulk-loads a slim CSV into `pps_papers` in one
+  transaction, sets `meta.pps_version` from the filename's date.
+- **`compute_pps_aggregation()`** — joins per-paper DOIs in the POST body
+  against `pps_papers`, rolls up four shapes (`byYear`, `detector`,
+  `country`, `institution`) the frontend renders.
+- **`GET /api/pps/version`** — returns current dataset version, count, and
+  `loaded_at` timestamp.
+- POST handler now accepts optional `paper_meta`. When present and a PPS
+  dataset is loaded, the backend computes `pps_aggregation` in-line and
+  stores it on the same row. `paper_meta` is never persisted.
+- GET response now includes `pps_aggregation`, `pps_version_used`,
+  `pps_updated_at`, and the current `pps_dataset` metadata.
+
+### Changed
+- POST body cap raised from **512 KB → 80 MB** to accommodate AIP-sized
+  `paper_meta` payloads (~42 MB raw JSON).
+- Schema migration runs at startup via PRAGMA-checked `ALTER TABLE` so v0.2.0
+  rows survive intact; their `pps_aggregation` columns just stay NULL until
+  re-fetched.
+
+### Notes
+- Companion release with `journal-trends` (frontend) v0.3.0.
+- Stale-version handling (re-compute when `pps_version_used` differs from the
+  current dataset) is intentionally deferred to a later version.
+
 ## [0.2.0] — 2026-05-11
 
 ### Added

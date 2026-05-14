@@ -3,10 +3,11 @@ journal-trends backend — Flask app that caches per-journal aggregations.
 
 Endpoints
 ---------
-  GET  /api/stats/<issn>            -> 200 cached aggregation | 404
-  POST /api/stats/<issn>            -> 201 (stores aggregation after verification)
-  GET  /api/stats                   -> 200 list of cached entries (debug)
-  GET  /healthz                     -> 200 'ok'
+  GET  /api/stats/<issn>     -> 200 cached aggregation (+ pps_aggregation if computed) | 404
+  POST /api/stats/<issn>     -> 201 (stores aggregation + pps_aggregation after verification)
+  GET  /api/stats            -> 200 list of cached entries (debug)
+  GET  /api/pps/version      -> 200 { version, count, loaded_at } | 404
+  GET  /healthz              -> 200 'ok'
 
 Write path
 ----------
@@ -15,14 +16,23 @@ against OpenAlex `/sources?filter=issn:<issn>` so we never cache fabricated
 data. The submitted `totalWorks` must be within ±10% of OpenAlex's reported
 `works_count` for that source.
 
+If the POST body includes `paper_meta` AND a PPS dataset is loaded, the backend
+computes the PPS aggregation in-line by joining the per-paper DOIs against the
+`pps_papers` table, then stores the resulting roll-ups. `paper_meta` is not
+persisted — only the rolled-up `pps_aggregation` is kept.
+
 Storage
 -------
-SQLite (single file `cache.db` next to this script). One row per ISSN.
+SQLite (single file `cache.db` next to this script).
+  - `stats`       — one row per ISSN (OpenAlex agg + optional PPS agg).
+  - `pps_papers`  — the master PPS dataset, loaded by scripts/load_pps.py.
+  - `meta`        — global key/value (pps_version, pps_count, pps_loaded_at).
 
 Run locally
 -----------
     pip install -r requirements.txt
-    python app.py            # serves on :5000 with debug
+    python scripts/load_pps.py path/to/slim.csv.gz     # one-time
+    python app.py                                       # serves on :5000
 
 Deploy notes are in README.md.
 """
@@ -31,7 +41,9 @@ import json
 import re
 import sqlite3
 import time
+from collections import defaultdict
 from pathlib import Path
+from typing import Iterable
 
 import requests
 from flask import Flask, abort, jsonify, request
@@ -44,10 +56,15 @@ DB_PATH             = HERE / "cache.db"
 SCHEMA_PATH         = HERE / "schema.sql"
 
 SCHEMA_VERSION      = 1               # bump when frontend aggregation shape changes
-MAX_AGG_BYTES       = 512 * 1024      # 512 KB cap on POST body
+MAX_AGG_BYTES       = 80 * 1024 * 1024  # 80 MB POST body cap (covers AIP-sized paper_meta)
 WORKS_TOLERANCE     = 0.10            # accept if claimed total within ±10% of OpenAlex
 POST_PER_HOUR_PER_IP = 30             # naive per-IP rate limit for POST
 OPENALEX_TIMEOUT    = 12              # seconds
+
+# PPS aggregation tunables. Mirror the existing OpenAlex aggregator's top-N choices.
+PPS_TOP_DETECTORS    = 15
+PPS_TOP_COUNTRIES    = 15
+PPS_TOP_INSTITUTIONS = 15
 
 ISSN_RE = re.compile(r"^\d{4}-\d{3}[\dX]$")
 
@@ -67,11 +84,211 @@ def get_db() -> sqlite3.Connection:
 
 
 def init_db() -> None:
+    """Create base tables (idempotent) and migrate any new columns added in
+    later versions. SQLite has no `ADD COLUMN IF NOT EXISTS`, so we check
+    PRAGMA first."""
     with get_db() as conn:
         conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
+        # v0.3.0 — add nullable PPS columns to stats if missing.
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(stats)")}
+        for col, ddl in (
+            ("pps_aggregation",  "TEXT"),
+            ("pps_version_used", "TEXT"),
+            ("pps_updated_at",   "INTEGER"),
+        ):
+            if col not in existing:
+                conn.execute(f"ALTER TABLE stats ADD COLUMN {col} {ddl}")
+        conn.commit()
+
 
 init_db()
+
+
+# ── PPS dataset helpers ───────────────────────────────────────────────────────
+
+def get_pps_meta(conn: sqlite3.Connection) -> dict | None:
+    """Return current PPS dataset metadata, or None if no dataset is loaded."""
+    rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    if "pps_version" not in rows:
+        return None
+    return {
+        "version":   rows.get("pps_version"),
+        "count":     int(rows.get("pps_count") or 0),
+        "loaded_at": int(rows.get("pps_loaded_at") or 0),
+    }
+
+
+def compute_pps_aggregation(conn: sqlite3.Connection,
+                            paper_meta: list[dict],
+                            pps_version: str) -> dict:
+    """
+    Match every DOI in `paper_meta` against the loaded PPS dataset and roll up:
+      - byYear:        { year: { flagged, total } }       — Card 1
+      - detector:      { topDetectors[15], byYear, totals }  — Card 2 (fractional 1/N)
+      - country:       { topCountries[15],  byYear, totals }  — Card 3 (fractional 1/N)
+      - institution:   { countries, data: { cc: { topInstitutions[15], byYear } } } — Card 4
+
+    `paper_meta` shape (from frontend):
+      [{ doi, year, countries: [], institutions: [{country, name}] }, ...]
+    """
+    # ── Collect totals per year (regardless of flagged status) ──────────────
+    year_total: dict[int, int] = defaultdict(int)
+    for p in paper_meta:
+        y = p.get("year")
+        if isinstance(y, int):
+            year_total[y] += 1
+
+    # ── Look up which DOIs are flagged. Use a temp table for efficient JOIN. ─
+    dois = [p["doi"] for p in paper_meta if isinstance(p.get("doi"), str)]
+    flagged: dict[str, str] = {}     # doi -> detectors string
+    if dois:
+        cur = conn.cursor()
+        cur.execute("CREATE TEMP TABLE IF NOT EXISTS _incoming (doi TEXT PRIMARY KEY)")
+        cur.execute("DELETE FROM _incoming")
+        cur.executemany("INSERT OR IGNORE INTO _incoming (doi) VALUES (?)",
+                        ((d,) for d in dois))
+        for row in cur.execute(
+            """SELECT i.doi, p.detectors
+                 FROM _incoming AS i
+                 JOIN pps_papers AS p ON p.doi = i.doi"""
+        ):
+            flagged[row["doi"]] = row["detectors"]
+        cur.execute("DROP TABLE _incoming")
+
+    # ── Roll up per-paper data into the four chart shapes ──────────────────
+    year_flagged: dict[int, int]                                            = defaultdict(int)
+    detector_y:   dict[int, dict[str, float]]                                = defaultdict(lambda: defaultdict(float))
+    detector_tot: dict[str, float]                                           = defaultdict(float)
+    country_y:    dict[int, dict[str, float]]                                = defaultdict(lambda: defaultdict(float))
+    country_tot:  dict[str, float]                                           = defaultdict(float)
+    inst_country_y: dict[str, dict[int, dict[str, float]]]                   = defaultdict(lambda: defaultdict(lambda: defaultdict(float)))
+    inst_country_tot: dict[str, dict[str, float]]                            = defaultdict(lambda: defaultdict(float))
+
+    for p in paper_meta:
+        doi  = p.get("doi")
+        year = p.get("year")
+        if not isinstance(year, int) or doi not in flagged:
+            continue
+        year_flagged[year] += 1
+
+        # Detector composition (fractional 1/N)
+        det_str = flagged[doi]
+        detectors = [d.strip() for d in det_str.split(";") if d.strip()]
+        if detectors:
+            dfrac = 1.0 / len(detectors)
+            for d in detectors:
+                detector_y[year][d] += dfrac
+                detector_tot[d]      += dfrac
+
+        # Country distribution of this flagged paper (fractional 1/N countries)
+        countries = p.get("countries") or []
+        countries = [c for c in countries if isinstance(c, str) and c]
+        if countries:
+            cfrac = 1.0 / len(countries)
+            for c in countries:
+                country_y[year][c] += cfrac
+                country_tot[c]     += cfrac
+
+        # Institution distribution per country (fractional 1/M within each country)
+        insts = p.get("institutions") or []
+        per_country: dict[str, list[str]] = defaultdict(list)
+        seen_pair = set()
+        for it in insts:
+            cc = (it or {}).get("country")
+            nm = (it or {}).get("name")
+            if not cc or not nm:
+                continue
+            key = (cc, nm)
+            if key in seen_pair:
+                continue
+            seen_pair.add(key)
+            per_country[cc].append(nm)
+        for cc, names in per_country.items():
+            ifrac = 1.0 / len(names)
+            for nm in names:
+                inst_country_y[cc][year][nm]   += ifrac
+                inst_country_tot[cc][nm]       += ifrac
+
+    # ── Pick top-N detectors ────────────────────────────────────────────────
+    sorted_detectors = sorted(detector_tot.items(), key=lambda kv: -kv[1])
+    top_detectors = [d for d, _ in sorted_detectors[:PPS_TOP_DETECTORS]]
+    other_detectors = [d for d, _ in sorted_detectors[PPS_TOP_DETECTORS:]]
+
+    # ── Pick top-N countries ────────────────────────────────────────────────
+    sorted_countries = sorted(country_tot.items(), key=lambda kv: -kv[1])
+    top_countries = [c for c, _ in sorted_countries[:PPS_TOP_COUNTRIES]]
+    other_countries = [c for c, _ in sorted_countries[PPS_TOP_COUNTRIES:]]
+
+    # ── Build output (compact JSON-friendly shapes) ─────────────────────────
+    years = sorted(year_total.keys())
+
+    by_year_out = {
+        str(y): {"flagged": year_flagged.get(y, 0), "total": year_total[y]}
+        for y in years
+    }
+
+    def _round(x: float) -> float:
+        return round(x, 3)
+
+    def _topNandOther(top: list[str], tail: list[str], y_data: dict[int, dict[str, float]]):
+        out = {}
+        for k in top:
+            out[k] = {str(y): _round(y_data[y].get(k, 0.0)) for y in years}
+        if tail:
+            out["Other"] = {}
+            for y in years:
+                s = sum(y_data[y].get(k, 0.0) for k in tail)
+                out["Other"][str(y)] = _round(s)
+        return out
+
+    detector_out = {
+        "topDetectors": top_detectors + (["Other"] if other_detectors else []),
+        "byYear": _topNandOther(top_detectors, other_detectors, detector_y),
+        "totals": {k: _round(v) for k, v in sorted_detectors},
+    }
+    country_out = {
+        "topCountries": top_countries + (["Other"] if other_countries else []),
+        "byYear": _topNandOther(top_countries, other_countries, country_y),
+        "totals": {k: _round(v) for k, v in sorted_countries},
+    }
+
+    institution_out = {"countries": [], "data": {}}
+    # Show institutions only for the same top countries we display in the country card.
+    for cc in top_countries:
+        per_inst_tot = inst_country_tot.get(cc) or {}
+        if not per_inst_tot:
+            continue
+        sorted_insts = sorted(per_inst_tot.items(), key=lambda kv: -kv[1])
+        top_insts = [n for n, _ in sorted_insts[:PPS_TOP_INSTITUTIONS]]
+        tail_insts = [n for n, _ in sorted_insts[PPS_TOP_INSTITUTIONS:]]
+        cc_y = inst_country_y.get(cc) or {}
+        cc_data = {}
+        for nm in top_insts:
+            cc_data[nm] = {str(y): _round(cc_y.get(y, {}).get(nm, 0.0)) for y in years}
+        if tail_insts:
+            cc_data["Other"] = {}
+            for y in years:
+                s = sum(cc_y.get(y, {}).get(n, 0.0) for n in tail_insts)
+                cc_data["Other"][str(y)] = _round(s)
+        institution_out["countries"].append(cc)
+        institution_out["data"][cc] = {
+            "topInstitutions": top_insts + (["Other"] if tail_insts else []),
+            "byYear": cc_data,
+        }
+
+    total_flagged = sum(year_flagged.values())
+    total_checked = sum(year_total.values())
+
+    return {
+        "schema_version": 1,
+        "pps_version_used": pps_version,
+        "totals": {"flagged": total_flagged, "checked": total_checked},
+        "byYear":      by_year_out,
+        "detector":    detector_out,
+        "country":     country_out,
+        "institution": institution_out,
+    }
 
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
@@ -139,6 +356,15 @@ def healthz():
     return "ok", 200
 
 
+@app.route("/api/pps/version", methods=["GET"])
+def pps_version():
+    with get_db() as conn:
+        meta = get_pps_meta(conn)
+    if not meta:
+        abort(404, description="no PPS dataset loaded")
+    return jsonify(meta)
+
+
 @app.route("/api/stats", methods=["GET"])
 def list_stats():
     with get_db() as conn:
@@ -166,15 +392,28 @@ def get_stats(issn):
         ).fetchone()
     if not row:
         abort(404)
+
+    # PPS columns may be NULL for entries cached before a PPS dataset was loaded.
+    pps_agg = json.loads(row["pps_aggregation"]) if row["pps_aggregation"] else None
+
+    with get_db() as conn:
+        pps_meta_now = get_pps_meta(conn)
+
     return jsonify({
-        "issn":           row["issn"],
-        "source_id":      row["source_id"],
-        "source_name":    row["source_name"],
-        "total_works":    row["total_works"],
-        "schema_version": row["schema_version"],
-        "created_at":     row["created_at"],
-        "updated_at":     row["updated_at"],
-        "aggregation":    json.loads(row["aggregation"]),
+        "issn":             row["issn"],
+        "source_id":        row["source_id"],
+        "source_name":      row["source_name"],
+        "total_works":      row["total_works"],
+        "schema_version":   row["schema_version"],
+        "created_at":       row["created_at"],
+        "updated_at":       row["updated_at"],
+        "aggregation":      json.loads(row["aggregation"]),
+        "pps_aggregation":  pps_agg,
+        "pps_version_used": row["pps_version_used"],
+        "pps_updated_at":   row["pps_updated_at"],
+        # Current dataset metadata so the UI can show whether the cached PPS agg
+        # is from an older dataset version (we don't auto-recompute in v0.3.0).
+        "pps_dataset":      pps_meta_now,
     })
 
 
@@ -199,6 +438,7 @@ def put_stats(issn):
     agg         = payload.get("aggregation")
     source_id   = payload.get("source_id") or ""
     source_name = payload.get("source_name") or ""
+    paper_meta  = payload.get("paper_meta")        # optional; needed for PPS
 
     if not isinstance(agg, dict):
         abort(400, description="aggregation must be an object")
@@ -213,6 +453,10 @@ def put_stats(issn):
     claimed_total = agg.get("summary", {}).get("totalWorks")
     if not isinstance(claimed_total, int) or claimed_total < 1:
         abort(400, description="summary.totalWorks must be a positive integer")
+
+    # paper_meta is optional. If present, must be a list and not contain garbage.
+    if paper_meta is not None and not isinstance(paper_meta, list):
+        abort(400, description="paper_meta must be a list when provided")
 
     # ── OpenAlex cross-check ─────────────────────────────────────────────────
     oa = lookup_openalex_source(norm)
@@ -237,6 +481,25 @@ def put_stats(issn):
                 f"from openalex works_count {oa_works}"
             ))
 
+    # ── Compute PPS aggregation (best-effort) ────────────────────────────────
+    # Skip silently if either: (a) the client didn't include paper_meta, or
+    # (b) no PPS dataset is loaded on the backend yet. The OpenAlex aggregation
+    # still gets cached so the UI works; PPS tab will just show "not available".
+    pps_agg_blob = None
+    pps_version  = None
+    pps_updated  = None
+    with get_db() as conn:
+        pps_meta = get_pps_meta(conn)
+        if paper_meta is not None and pps_meta is not None:
+            try:
+                pps_agg = compute_pps_aggregation(conn, paper_meta, pps_meta["version"])
+                pps_agg_blob = json.dumps(pps_agg, separators=(",", ":"), ensure_ascii=False)
+                pps_version  = pps_meta["version"]
+                pps_updated  = int(time.time())
+            except Exception as exc:
+                app.logger.exception("PPS aggregation failed for %s: %s", norm, exc)
+                # Don't 500 the whole POST — fall through and store the OpenAlex side.
+
     # ── Persist (insert-or-replace) ──────────────────────────────────────────
     now = int(time.time())
     blob = json.dumps(agg, separators=(",", ":"), ensure_ascii=False)
@@ -248,28 +511,36 @@ def put_stats(issn):
         conn.execute(
             """INSERT INTO stats
                  (issn, source_id, source_name, total_works, schema_version,
-                  aggregation, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                  aggregation, pps_aggregation, pps_version_used, pps_updated_at,
+                  created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(issn) DO UPDATE SET
-                 source_id      = excluded.source_id,
-                 source_name    = excluded.source_name,
-                 total_works    = excluded.total_works,
-                 schema_version = excluded.schema_version,
-                 aggregation    = excluded.aggregation,
-                 updated_at     = excluded.updated_at""",
+                 source_id        = excluded.source_id,
+                 source_name      = excluded.source_name,
+                 total_works      = excluded.total_works,
+                 schema_version   = excluded.schema_version,
+                 aggregation      = excluded.aggregation,
+                 pps_aggregation  = COALESCE(excluded.pps_aggregation, stats.pps_aggregation),
+                 pps_version_used = COALESCE(excluded.pps_version_used, stats.pps_version_used),
+                 pps_updated_at   = COALESCE(excluded.pps_updated_at, stats.pps_updated_at),
+                 updated_at       = excluded.updated_at""",
             (norm, oa_id, oa_name, claimed_total, SCHEMA_VERSION,
-             blob, created_at, now),
+             blob, pps_agg_blob, pps_version, pps_updated,
+             created_at, now),
         )
         conn.commit()
 
     return jsonify({
-        "ok": True,
-        "issn": norm,
-        "source_id": oa_id,
-        "source_name": oa_name,
+        "ok":                   True,
+        "issn":                 norm,
+        "source_id":            oa_id,
+        "source_name":          oa_name,
         "openalex_works_count": oa_works,
-        "created_at": created_at,
-        "updated_at": now,
+        "pps_computed":         pps_agg_blob is not None,
+        "pps_version_used":     pps_version,
+        "pps_updated_at":       pps_updated,
+        "created_at":           created_at,
+        "updated_at":           now,
     }), 201
 
 
