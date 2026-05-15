@@ -7,6 +7,7 @@ Endpoints
   POST /api/stats/<issn>     -> 201 (stores aggregation + pps_aggregation after verification)
   GET  /api/stats            -> 200 list of cached entries (debug)
   GET  /api/pps/version      -> 200 { version, count, loaded_at } | 404
+  GET  /sitemap.xml          -> 200 XML sitemap of all cached journal deep-links
   GET  /healthz              -> 200 'ok'
 
 Write path
@@ -37,6 +38,7 @@ Run locally
 Deploy notes are in README.md.
 """
 
+import datetime
 import json
 import re
 import sqlite3
@@ -44,9 +46,10 @@ import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
+from xml.sax.saxutils import escape as xml_escape
 
 import requests
-from flask import Flask, abort, jsonify, request
+from flask import Flask, Response, abort, jsonify, request
 from flask_cors import CORS
 
 # ── Config ────────────────────────────────────────────────────────────────────
@@ -56,6 +59,7 @@ DB_PATH             = HERE / "cache.db"
 SCHEMA_PATH         = HERE / "schema.sql"
 
 SCHEMA_VERSION      = 1               # bump when frontend aggregation shape changes
+FRONTEND_BASE_URL   = "https://boisterous-naiad-3e4962.netlify.app"  # used by /sitemap.xml
 MAX_AGG_BYTES       = 80 * 1024 * 1024  # 80 MB POST body cap (covers AIP-sized paper_meta)
 WORKS_TOLERANCE     = 0.10            # accept if claimed total within ±10% of OpenAlex
 POST_PER_HOUR_PER_IP = 30             # naive per-IP rate limit for POST
@@ -354,6 +358,43 @@ def lookup_openalex_source(issn: str) -> dict | None:
 @app.route("/healthz")
 def healthz():
     return "ok", 200
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    """
+    XML sitemap that lists every cached journal as a deep-linkable
+    `<frontend>/?issn=<issn>` URL. Crawlers and AI agents that pick up the
+    Sitemap directive in robots.txt land here.
+    """
+    today = datetime.date.today().isoformat()
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT issn, updated_at FROM stats WHERE schema_version = ? "
+            "ORDER BY updated_at DESC",
+            (SCHEMA_VERSION,),
+        ).fetchall()
+
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    parts.append(
+        f"  <url><loc>{xml_escape(FRONTEND_BASE_URL)}/</loc>"
+        f"<lastmod>{today}</lastmod>"
+        f"<changefreq>weekly</changefreq>"
+        f"<priority>1.0</priority></url>"
+    )
+    for r in rows:
+        loc = f"{FRONTEND_BASE_URL}/?issn={r['issn']}"
+        lastmod = datetime.date.fromtimestamp(r["updated_at"]).isoformat()
+        parts.append(
+            f"  <url><loc>{xml_escape(loc)}</loc>"
+            f"<lastmod>{lastmod}</lastmod>"
+            f"<changefreq>monthly</changefreq>"
+            f"<priority>0.8</priority></url>"
+        )
+    parts.append("</urlset>")
+    body = "\n".join(parts) + "\n"
+    return Response(body, mimetype="application/xml")
 
 
 @app.route("/api/pps/version", methods=["GET"])

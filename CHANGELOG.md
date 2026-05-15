@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-05-15
+
+### Added
+- **`GET /sitemap.xml`** — XML sitemap that lists every cached journal
+  as a deep-linkable `<frontend>/?issn=<issn>` URL with `lastmod`
+  derived from the row's `updated_at`. Crawlers (and AI agents that
+  pick up the `Sitemap:` directive in the frontend's `robots.txt`) land
+  here and discover all cached journals.
+  Configured against `FRONTEND_BASE_URL` constant in `app.py`.
+
+### Notes
+- Paired release with frontend v0.5.0 (logo, top nav, About, intro,
+  SEO meta, `robots.txt`, `llms.txt`, `og-image.png`).
+
 ## [0.4.0] — 2026-05-15
 
 ### Changed
