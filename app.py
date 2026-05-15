@@ -59,7 +59,7 @@ DB_PATH             = HERE / "cache.db"
 SCHEMA_PATH         = HERE / "schema.sql"
 
 SCHEMA_VERSION      = 1               # bump when frontend aggregation shape changes
-FRONTEND_BASE_URL   = "https://boisterous-naiad-3e4962.netlify.app"  # used by /sitemap.xml
+FRONTEND_BASE_URL   = "https://journaltrends.netlify.app"  # used by /sitemap.xml
 MAX_AGG_BYTES       = 80 * 1024 * 1024  # 80 MB POST body cap (covers AIP-sized paper_meta)
 WORKS_TOLERANCE     = 0.10            # accept if claimed total within ±10% of OpenAlex
 POST_PER_HOUR_PER_IP = 30             # naive per-IP rate limit for POST

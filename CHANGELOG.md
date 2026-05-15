@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-05-15
+
+### Changed
+- `FRONTEND_BASE_URL` updated from `boisterous-naiad-3e4962.netlify.app`
+  to **`journaltrends.netlify.app`** so `/sitemap.xml` emits deep-links
+  on the new domain. Paired with frontend v0.5.1.
+
 ## [0.5.0] — 2026-05-15
 
 ### Added
