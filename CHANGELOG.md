@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-05-15
+
+### Changed
+- **Documented as the permanent design**: PPS snapshots are immutable.
+  Each cached entry's `pps_aggregation` is computed once, at insert time,
+  against whatever PPS dataset was loaded then — and is never recomputed.
+  Refreshing the PPS dataset (re-running `scripts/load_pps.py`) only
+  affects entries created *after* the refresh. The earlier "auto re-compute
+  is on the roadmap for v0.4" note has been removed from the README.
+- No code changes in the backend for this release; v0.4.0 is a paired
+  release with the frontend's UI/UX work (random email, shareable URLs,
+  tour, attribution footer).
+
 ## [0.3.0] — 2026-05-14
 
 ### Added

@@ -115,10 +115,14 @@ python scripts/load_pps.py all_problematic_papers_YYYY-MM-DD.slim.csv.gz
 and updates `meta` with `pps_version`, `pps_count`, `pps_loaded_at`. The date
 in the filename becomes the dataset version visible in the frontend status line.
 
-> **Stale cached aggregations:** v0.3.0 does *not* automatically recompute
-> per-ISSN PPS aggregations when the dataset is refreshed — they keep their
-> old `pps_version_used`. The frontend surfaces the drift in amber. Automatic
-> re-compute is on the roadmap for v0.4.
+> **PPS snapshots are immutable by design.** Each cached entry's
+> `pps_aggregation` is computed once, at insert time, against whatever PPS
+> dataset was loaded then — and is never recomputed afterwards. Refreshing
+> the PPS dataset only affects entries created *after* the refresh.
+> The frontend status line shows both the snapshot version of the entry and
+> the latest dataset on the backend, side by side, as neutral facts.
+> If you want the very latest PPS view of a journal, click *Change* in the
+> top banner and re-Lookup — that triggers a fresh fetch and a new snapshot.
 
 ## Resetting the cache
 
