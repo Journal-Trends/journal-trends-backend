@@ -56,13 +56,14 @@ import json
 import re
 import sqlite3
 import time
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable
 from xml.sax.saxutils import escape as xml_escape
 
 import requests
-from flask import Flask, Response, abort, jsonify, request
+from flask import Flask, Response, abort, jsonify, make_response, request
 from flask_cors import CORS
 
 # ── Config ────────────────────────────────────────────────────────────────────
@@ -70,6 +71,7 @@ from flask_cors import CORS
 HERE                = Path(__file__).parent
 DB_PATH             = HERE / "cache.db"
 SCHEMA_PATH         = HERE / "schema.sql"
+JOURNAL_TEMPLATE_PATH = HERE / "templates" / "journal.html"
 
 SCHEMA_VERSION      = 1               # bump when frontend aggregation shape changes
 FRONTEND_BASE_URL   = "https://journaltrends.netlify.app"  # used by /sitemap.xml
@@ -399,6 +401,182 @@ def short_id(url_or_id: str) -> str:
     return str(url_or_id).replace("https://openalex.org/", "").replace("http://openalex.org/", "")
 
 
+# ── Slug / journal-page URL helpers (v0.7.0) ──────────────────────────────────
+
+_SLUG_NONALNUM = re.compile(r"[^a-z0-9]+")
+_ISSN_TAIL_RE  = re.compile(r"(\d{4}-\d{3}[\dX])$", re.IGNORECASE)
+_SLUG_MAXLEN   = 80
+
+
+def slugify(name: str, maxlen: int = _SLUG_MAXLEN) -> str:
+    """
+    'Reviews of Modern Physics' -> 'reviews-of-modern-physics'.
+    'Médecine du Sommeil'       -> 'medecine-du-sommeil'  (ASCII-folded).
+    Returns 'journal' for empty / falsy input so the URL stays well-formed.
+    Caps at `maxlen` chars and trims at the last hyphen boundary so a slug
+    never ends mid-word.
+    """
+    if not name:
+        return "journal"
+    folded = (unicodedata.normalize("NFKD", str(name))
+              .encode("ascii", "ignore").decode("ascii").lower())
+    slug = _SLUG_NONALNUM.sub("-", folded).strip("-")
+    if len(slug) > maxlen:
+        head = slug[:maxlen]
+        # If the cap landed mid-word, trim back to the last hyphen.
+        if "-" in head and not slug[maxlen:maxlen+1] in ("-", ""):
+            head = head.rsplit("-", 1)[0]
+        slug = head.strip("-")
+    return slug or "journal"
+
+
+def canonical_journal_path(issn: str, source_name: str | None) -> str:
+    """Return the canonical site-relative URL for a journal's prerendered page."""
+    return f"/journal/{slugify(source_name)}-{issn}"
+
+
+def _esc_text(s: str) -> str:
+    return (str(s or "")
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def _esc_attr(s: str) -> str:
+    return _esc_text(s).replace('"', "&quot;").replace("'", "&#39;")
+
+
+def _build_journal_jsonld(name: str, issn: str, works: int, canonical_url: str) -> str:
+    """
+    Per-journal Schema.org JSON-LD block. Periodical describes the journal
+    itself; Dataset describes the publication-trends dashboard on this page.
+    Both anchored to the canonical URL for crawler clarity.
+    """
+    graph = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Periodical",
+                "@id":   f"{canonical_url}#periodical",
+                "name":  name,
+                "issn":  issn,
+                "url":   canonical_url,
+            },
+            {
+                "@type":       "Dataset",
+                "name":        f"Publication trends for {name}",
+                "description": (
+                    f"Country, institution and author publication trends, "
+                    f"year-on-year growth, and Problematic Paper Screener "
+                    f"integrity-flag rates for {name} (ISSN {issn}) — "
+                    f"derived from {works:,} works indexed in OpenAlex."
+                ),
+                "url":         canonical_url,
+                "creator":     {"@type": "Organization", "name": "Journal Trends"},
+                "isBasedOn":   {"@id": f"{canonical_url}#periodical"},
+                "keywords": [
+                    "publication trends", "journal statistics",
+                    "country publication trends", "institution publication trends",
+                    "author productivity", "PPS", "Problematic Paper Screener",
+                    "OpenAlex", "research integrity", "compare journals",
+                ],
+                "license":     "https://creativecommons.org/licenses/by/4.0/",
+            },
+        ],
+    }
+    return ('<script type="application/ld+json">'
+            + json.dumps(graph, separators=(",", ":"), ensure_ascii=False)
+            + '</script>')
+
+
+# Template is cached at module load — re-deploy/reload Flask if you edit it.
+_JOURNAL_TEMPLATE: str | None = None
+
+
+def _load_template() -> str:
+    """Read templates/journal.html on first call; cache for subsequent calls."""
+    global _JOURNAL_TEMPLATE
+    if _JOURNAL_TEMPLATE is None:
+        if not JOURNAL_TEMPLATE_PATH.exists():
+            raise FileNotFoundError(
+                f"missing {JOURNAL_TEMPLATE_PATH} — run "
+                f"`python scripts/sync_frontend_template.py` to seed it from "
+                f"the frontend's index.html"
+            )
+        _JOURNAL_TEMPLATE = JOURNAL_TEMPLATE_PATH.read_text(encoding="utf-8")
+    return _JOURNAL_TEMPLATE
+
+
+def render_journal_html(row: sqlite3.Row) -> str:
+    """
+    Build a per-journal page by surgical substitution in the frontend's
+    index.html template. Replaces the SEO-relevant head tags (title, meta
+    description, OG + Twitter cards, canonical URL) and the visible <h1>
+    so crawlers see journal-specific content immediately. Injects a
+    Periodical + Dataset JSON-LD block right before </head>.
+    """
+    name  = row["source_name"] or "Untitled journal"
+    issn  = row["issn"]
+    works = int(row["total_works"] or 0)
+    canonical = f"{FRONTEND_BASE_URL}{canonical_journal_path(issn, name)}"
+
+    title = (f"{name} — Publication Trends, Country / Institution / Author Stats "
+             f"& PPS Flags | Journal Trends")
+    desc  = (f"Free interactive country, institution and author publication-trend "
+             f"charts plus Problematic Paper Screener integrity-flag rates for "
+             f"{name} (ISSN {issn}). {works:,} works indexed in OpenAlex. "
+             f"Compare academic journals before you submit.")
+
+    html = _load_template()
+
+    def _sub_one(pattern, repl, html_):
+        return re.sub(pattern, repl, html_, count=1, flags=re.S | re.I)
+
+    html = _sub_one(r"<title>.*?</title>",
+                    f"<title>{_esc_text(title)}</title>", html)
+
+    html = _sub_one(r'<meta\s+name="description"\s+content="[^"]*"\s*/?>',
+                    f'<meta name="description" content="{_esc_attr(desc)}">', html)
+
+    html = _sub_one(r'<link\s+rel="canonical"\s+href="[^"]*"\s*/?>',
+                    f'<link rel="canonical" href="{_esc_attr(canonical)}">', html)
+
+    html = _sub_one(r'<meta\s+property="og:title"\s+content="[^"]*"\s*/?>',
+                    f'<meta property="og:title" content="{_esc_attr(title)}">', html)
+
+    html = _sub_one(r'<meta\s+property="og:description"\s+content="[^"]*"\s*/?>',
+                    f'<meta property="og:description" content="{_esc_attr(desc)}">', html)
+
+    html = _sub_one(r'<meta\s+property="og:url"\s+content="[^"]*"\s*/?>',
+                    f'<meta property="og:url" content="{_esc_attr(canonical)}">', html)
+
+    html = _sub_one(r'<meta\s+name="twitter:title"\s+content="[^"]*"\s*/?>',
+                    f'<meta name="twitter:title" content="{_esc_attr(title)}">', html)
+
+    html = _sub_one(r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
+                    f'<meta name="twitter:description" content="{_esc_attr(desc)}">', html)
+
+    # Replace the visible homepage h1 with the journal name. Crawlers + AI
+    # agents see the journal name as the primary heading.
+    html = _sub_one(r"<h1>[^<]*</h1>",
+                    f"<h1>{_esc_text(name)}</h1>", html)
+
+    # Also overwrite the homepage subtitle paragraph with a journal-focused
+    # blurb so the prose under the <h1> isn't generic.
+    journal_blurb = (
+        f"Publication-trend dashboard for <strong>{_esc_text(name)}</strong> "
+        f"(ISSN <code>{_esc_text(issn)}</code>) — country, institution and "
+        f"author breakdowns plus Problematic Paper Screener integrity-flag "
+        f"rates, derived from {works:,} works indexed in OpenAlex."
+    )
+    html = _sub_one(r'<p class="subtitle">.*?</p>',
+                    f'<p class="subtitle">{journal_blurb}</p>', html)
+
+    # Inject Periodical + Dataset JSON-LD just before </head>.
+    extra_jsonld = _build_journal_jsonld(name, issn, works, canonical)
+    html = html.replace("</head>", extra_jsonld + "\n</head>", 1)
+
+    return html
+
+
 # Naive in-process rate limit. Resets on app restart; that's fine for an MVP.
 _rate_buckets: dict[str, list[float]] = {}
 
@@ -450,14 +628,16 @@ def healthz():
 @app.route("/sitemap.xml")
 def sitemap_xml():
     """
-    XML sitemap that lists every cached journal as a deep-linkable
-    `<frontend>/?issn=<issn>` URL. Crawlers and AI agents that pick up the
-    Sitemap directive in robots.txt land here.
+    XML sitemap. Lists every cached journal as a pretty
+    `<frontend>/journal/<slug>-<issn>` URL (v0.7.0) so crawlers + AI
+    agents see one canonical, journal-name-bearing URL per journal —
+    much better signal for "rank for journal name" queries than the
+    legacy `?issn=…` form.
     """
     today = datetime.date.today().isoformat()
     with get_db() as conn:
         rows = conn.execute(
-            "SELECT issn, updated_at FROM stats WHERE schema_version = ? "
+            "SELECT issn, source_name, updated_at FROM stats WHERE schema_version = ? "
             "ORDER BY updated_at DESC",
             (SCHEMA_VERSION,),
         ).fetchall()
@@ -471,7 +651,8 @@ def sitemap_xml():
         f"<priority>1.0</priority></url>"
     )
     for r in rows:
-        loc = f"{FRONTEND_BASE_URL}/?issn={r['issn']}"
+        path = canonical_journal_path(r["issn"], r["source_name"])
+        loc  = f"{FRONTEND_BASE_URL}{path}"
         lastmod = datetime.date.fromtimestamp(r["updated_at"]).isoformat()
         parts.append(
             f"  <url><loc>{xml_escape(loc)}</loc>"
@@ -482,6 +663,70 @@ def sitemap_xml():
     parts.append("</urlset>")
     body = "\n".join(parts) + "\n"
     return Response(body, mimetype="application/xml")
+
+
+# ── Per-journal SEO-optimised HTML page (v0.7.0) ──────────────────────────────
+
+@app.route("/journal/<path:slug_issn>")
+def journal_page(slug_issn):
+    """
+    SEO-optimised per-journal page. Netlify proxies `/journal/*` here as a
+    rewrite (status 200) so the URL stays on the frontend domain. The
+    response is the frontend's index.html with surgical head substitutions
+    + journal-name <h1>, so crawlers see journal-specific title, meta
+    description, OG cards, and JSON-LD without rendering JS — and the same
+    SPA hydrates on top for human visitors.
+
+    URL is `/journal/<slug>-<issn>`. If the request's slug differs from the
+    canonical slug for that ISSN, 301 to the canonical form so search
+    engines see one URL per journal.
+
+    A bare `/journal/<issn>` (no slug) is also accepted and 301s to the
+    canonical slug+issn URL — useful as a stable shortener.
+
+    Returns 404 if the journal isn't in the cache. (Prerendered pages
+    require cached data; uncached journals still work via the home page's
+    OpenAlex fetch + POST flow, after which they get a `/journal/...` URL.)
+    """
+    # Extract trailing ISSN
+    m = _ISSN_TAIL_RE.search(slug_issn)
+    if not m:
+        abort(404)
+    issn = normalize_issn(m.group(1))
+    if not issn:
+        abort(404)
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT issn, source_id, source_name, total_works, updated_at "
+            "FROM stats WHERE issn = ? AND schema_version = ?",
+            (issn, SCHEMA_VERSION),
+        ).fetchone()
+    if not row:
+        abort(404)
+
+    canonical_path = canonical_journal_path(issn, row["source_name"])
+    requested_path = f"/journal/{slug_issn}"
+
+    if requested_path != canonical_path:
+        # 301 to canonical. Relative Location so the browser stays on the
+        # same host (Netlify when proxied, PA when hit directly) — no
+        # cross-host bounce.
+        resp = make_response("", 301)
+        resp.headers["Location"] = canonical_path
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+
+    html = render_journal_html(row)
+    return Response(
+        html,
+        # `mimetype="text/html"` makes Flask append the default ;charset=utf-8
+        # exactly once (passing the full string ourselves doubles it).
+        mimetype="text/html",
+        # Cache 5 min at the edge; revalidate on every prod deploy. Cheap
+        # enough that even uncached requests cost ~5ms (template is in RAM).
+        headers={"Cache-Control": "public, max-age=300, s-maxage=300"},
+    )
 
 
 @app.route("/api/pps/version", methods=["GET"])
@@ -698,6 +943,34 @@ def put_stats(issn):
 @app.errorhandler(502)
 def json_error(err):
     return jsonify({"error": err.description, "status": err.code}), err.code
+
+
+# ── Dev-only static fall-through (v0.7.0) ─────────────────────────────────────
+# When the sibling `journal-trends` frontend repo sits next to this backend on
+# disk, serve its static assets from the same Flask instance so a single
+# `python app.py` is enough for end-to-end local browser testing — visit
+# http://localhost:5000/journal/<slug>-<issn> and the SPA boots, fetches its
+# JS/CSS/favicon from the same host, and renders. In production
+# (PythonAnywhere) the frontend dir isn't present so this block is a no-op;
+# Netlify proxies `/journal/*` to the API host and serves the rest itself.
+#
+# Registered LAST so specific routes (/api/*, /journal/*, /sitemap.xml,
+# /healthz) take precedence over the catch-all.
+_FRONTEND_DIR = HERE.parent / "journal-trends"
+if _FRONTEND_DIR.is_dir() and (_FRONTEND_DIR / "src" / "main.js").exists():
+    from flask import send_from_directory
+
+    @app.route("/")
+    def _dev_index():
+        return send_from_directory(_FRONTEND_DIR, "index.html")
+
+    @app.route("/<path:filename>")
+    def _dev_static(filename):
+        # Belt-and-braces: don't shadow real API routes if precedence ever
+        # changes; the API blueprint mounts at /api/* anyway.
+        if filename.startswith(("api/", "journal/")):
+            abort(404)
+        return send_from_directory(_FRONTEND_DIR, filename)
 
 
 if __name__ == "__main__":

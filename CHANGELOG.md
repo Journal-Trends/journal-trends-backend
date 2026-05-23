@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-05-23
+
+### Added
+- **`GET /journal/<slug>-<issn>` — SEO-optimised per-journal HTML.**
+  Renders the frontend's `index.html` with surgical head substitutions
+  (title, meta description, canonical, OG + Twitter cards) plus the
+  visible `<h1>` overwritten to the journal name, so crawlers + AI
+  agents see journal-specific content without rendering any JS. Same
+  SPA hydrates on top for human visitors. Cache: `public, max-age=300,
+  s-maxage=300`.
+- **Per-journal `Periodical` + `Dataset` JSON-LD** injected before
+  `</head>` on every prerendered page — distinct from the home-page
+  `WebApplication` schema. The Dataset block carries keywords like
+  "publication trends", "country publication trends", "compare
+  journals" to broaden long-tail query reach.
+- **Canonical slug enforcement.** Hitting `/journal/<wrong-slug>-<issn>`
+  or `/journal/<bare-issn>` (no slug) 301-redirects to the canonical
+  `<correct-slug>-<issn>` URL — exactly one indexable URL per journal,
+  no duplicate-content split.
+- **`slugify(name)`** helper (`unicodedata` NFKD fold + lowercase +
+  non-alnum-to-hyphen + word-boundary cap at 80 chars). Mirrored by
+  a JS twin in the frontend's `url-state.js` so the URLs the frontend
+  emits match what the backend treats as canonical.
+- **`templates/journal.html`** — committed copy of the frontend's
+  `index.html` that the new route surgically rewrites.
+- **`scripts/sync_frontend_template.py`** — copies
+  `../journal-trends/index.html` to `templates/journal.html`. Run
+  this whenever the frontend's index.html changes meaningfully
+  (new chart canvas, restructured head, etc.) and commit the result.
+- **Dev-only static fall-through.** When the sibling `journal-trends`
+  frontend repo sits next to this backend on disk, Flask also serves
+  its static assets (`/`, `/src/*`, `/favicon.svg`, `/og-image.png`,
+  …) so a single `python app.py` runs the full stack locally — no
+  separate `http.server` needed. Silent no-op in production where
+  the frontend dir isn't present.
+
+### Changed
+- **`/sitemap.xml` emits pretty URLs** —
+  `https://journaltrends.netlify.app/journal/<slug>-<issn>` for
+  every cached journal (was `/?issn=<issn>`). The home `/` URL stays
+  as the top-priority entry. Old `?issn=` URLs still work but are no
+  longer advertised to crawlers.
+
+### Notes
+- **Paired with frontend v0.15.0** (path-based ISSN reading, pretty-
+  URL writing via `replaceState`, Netlify `/journal/*` proxy rewrite).
+- **cache.db schema unchanged.** No data migration needed.
+- **No new runtime deps.** Template lives on disk; `unicodedata` is
+  stdlib.
+
 ## [0.6.1] — 2026-05-23
 
 ### Fixed

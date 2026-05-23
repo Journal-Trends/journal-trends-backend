@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- ── Core SEO ─────────────────────────────────────────────────── -->
+  <title>Journal Trends — Where Should I Publish? Free Journal Statistics, Publication Trends &amp; PPS Flags</title>
+
+  <!-- Google Analytics 4 (gtag.js) — loaded early; async so it never blocks render. -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-0Y9ND25YQW"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-0Y9ND25YQW');
+  </script>
+
+  <meta name="description" content="Free tool to compare academic journals before you submit. Decide where to publish — see country, institution and author publication trends, year-on-year growth, and Problematic Paper Screener (PPS) integrity-flag rates for any journal indexed in OpenAlex. Paste an ISSN, get interactive charts in seconds. No signup, runs in your browser.">
+  <meta name="keywords" content="journal trends, where should I publish, which journal should I publish in, journal statistics, journal metrics, publication trends, compare journals before submitting, free journal analysis, OpenAlex, ISSN lookup, problematic paper screener, PPS, predatory journal detection, journal selection tool, fastest growing journals, academic journal analysis, scientometrics, bibliometrics, country trends, institution trends, author productivity, retracted papers, paper mill detection">
+  <meta name="author" content="ach4l">
+  <meta name="theme-color" content="#0d1117">
+  <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1">
+  <link rel="canonical" href="https://journaltrends.netlify.app/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+
+  <!-- ── Open Graph (Facebook, LinkedIn, Slack, etc.) ─────────────── -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="journal-trends">
+  <meta property="og:title" content="Journal Trends — Where Should I Publish? Free Journal Statistics &amp; PPS Flags">
+  <meta property="og:description" content="Compare academic journals before you submit. Country, institution and author publication trends, year-on-year growth, and Problematic Paper Screener flag rates — paste an ISSN, get interactive charts.">
+  <meta property="og:url" content="https://journaltrends.netlify.app/">
+  <meta property="og:image" content="https://journaltrends.netlify.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Journal Trends — free interactive publication-trend explorer for academic journals">
+  <meta property="og:locale" content="en_US">
+
+  <!-- ── Twitter / X Card ─────────────────────────────────────────── -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Journal Trends — Where Should I Publish?">
+  <meta name="twitter:description" content="Free journal statistics — country, institution, author trends + PPS integrity flags for any academic journal. Paste an ISSN.">
+  <meta name="twitter:image" content="https://journaltrends.netlify.app/og-image.png">
+
+  <!-- ── JSON-LD structured data (helps Google rich snippets and AI agents) ── -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Journal Trends",
+    "alternateName": [
+      "journal-trends",
+      "JournalTrends",
+      "Where Should I Publish",
+      "OpenAlex Journal Statistics",
+      "Free Journal Analysis Tool"
+    ],
+    "url": "https://journaltrends.netlify.app/",
+    "description": "Free, browser-based tool to compare academic journals before you submit. Country, institution and author publication trends, year-on-year growth, and Problematic Paper Screener (PPS) integrity-flag rates for any journal indexed in OpenAlex. Helps researchers decide where to publish, spot fast-growing journals, and check journal integrity signals.",
+    "applicationCategory": "EducationalApplication",
+    "applicationSubCategory": "Scientometrics, Bibliometrics, Research Integrity, Journal Selection",
+    "operatingSystem": "Any (browser)",
+    "browserRequirements": "Requires JavaScript and IndexedDB",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "creator": { "@type": "Organization", "name": "Journal Trends" },
+    "featureList": [
+      "Country-of-author trends per journal, year on year",
+      "Institution-of-author trends, top 20 per country",
+      "Author productivity rankings, top 30",
+      "Fastest-growing countries per journal",
+      "Problematic Paper Screener (PPS) flag rates and detector composition",
+      "Country and institution breakdown of flagged papers",
+      "Deep-linkable per-journal URLs (?issn=…)",
+      "Shareable chart images for LinkedIn, X, Instagram"
+    ],
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": {
+        "@type": "EntryPoint",
+        "urlTemplate": "https://journaltrends.netlify.app/?issn={issn}"
+      },
+      "query-input": "required name=issn"
+    },
+    "citation": [
+      {
+        "@type": "ScholarlyArticle",
+        "name": "OpenAlex: A fully-open index of scholarly works, authors, venues, institutions, and concepts",
+        "author": ["Priem, J.", "Piwowar, H.", "Orr, R."],
+        "datePublished": "2022",
+        "url": "https://arxiv.org/abs/2205.01833"
+      },
+      {
+        "@type": "ScholarlyArticle",
+        "name": "The 'Problematic Paper Screener' automatically selects suspect publications for post-publication (re)assessment",
+        "author": ["Cabanac, G.", "Labbé, C.", "Magazinov, A."],
+        "datePublished": "2022",
+        "url": "https://arxiv.org/abs/2210.04895"
+      }
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "Journal Trends",
+    "url": "https://journaltrends.netlify.app/",
+    "logo": "https://journaltrends.netlify.app/favicon.svg",
+    "sameAs": [
+      "https://www.linkedin.com/company/journal-trends/"
+    ],
+    "description": "A free, open-data project that visualises publication trends and Problematic Paper Screener flag rates for any academic journal indexed in OpenAlex."
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Who is the team behind this?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "This is an open-source project led by India Research Watch (IRW) — https://irw.co.in — and its founder Achal Agrawal, part of Nature's 10, the list of people who impacted science the most in 2025. It builds on the expertise of the sleuth community in reading research-integrity signals in journals."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which journal should I publish in?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Choosing where to publish is one of the most consequential decisions in academic research. Journal Trends helps you analyze journal trends and visualize any abnormal patterns. Look for healthy contributor diversity, steady (not exploding) growth, and a low PPS flag rate."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is Journal Trends free? What is the catch?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Journal Trends is a free, no-signup tool that pulls publication metadata directly from OpenAlex and renders it as interactive charts in your browser. There's no paywall or trial. Every chart can be downloaded as a PNG or shared via a journal-specific URL. There is no catch — it's a community-driven initiative."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How can I see publication trends for a specific journal?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Paste the journal's ISSN into the search box on journaltrends.netlify.app. The tool fetches the journal's papers from OpenAlex (or uses the backend cache if another visitor has already loaded it) and renders four tabs: Country trends, Institution trends, Author trends, and Problematic Paper Screener (PPS) flag breakdowns."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What is the Problematic Paper Screener (PPS)?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The Problematic Paper Screener is a community-maintained project by Cabanac, Labbé and Magazinov (2022) that automatically flags suspect publications using detectors like tortured phrases, citejacking, retraction signals, and feet of clay (clayFeet). Journal Trends overlays PPS flags onto each journal's profile so you can see flag rates over time, the detector mix, and which countries and institutions account for the flagged work."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is this journal predatory?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Journal Trends doesn't label journals as 'predatory' — the term is contested. But it surfaces three signals that often correlate with predatory practices: a huge increase in publication volume, heavy concentration of papers from a few countries, institutions or authors, and elevated Problematic Paper Screener flag rates. You can interpret the data and reach your own conclusions."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which countries publish the most in a given journal?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Each journal page includes a Country trends tab showing year-on-year publication counts and percentages by country, using fractional counting for multi-country papers (each paper splits credit equally between authors' countries). Click any country in the legend to pin its highlight across all charts and the tooltip."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How is Journal Trends different from Scopus / Web of Science / Dimensions?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Journal Trends is free, open-data, and runs entirely in your browser. It uses OpenAlex (a fully-open scholarly index of 250M+ works) and the Problematic Paper Screener. It is not a replacement for commercial bibliometric databases, but a free complementary tool focused on country, institution and author trends and on integrity signals. Its sole purpose is to help researchers be more informed while choosing journals."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I share a link to a specific journal?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Every loaded journal updates the URL to ?issn=<issn>. Bookmark or share that URL — opening it auto-loads the same view. Each chart card also has a Share button that lets you post directly to LinkedIn, X (Twitter), or save the chart image for Instagram."
+        }
+      }
+    ]
+  }
+  </script>
+
+  <link rel="preconnect" href="https://api.openalex.org" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+
+  <link rel="stylesheet" href="src/style/theme.css">
+  <link rel="stylesheet" href="src/style/main.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+  <!-- ── Top navigation ──────────────────────────────────────────────── -->
+  <nav class="topbar" aria-label="Primary">
+    <a href="/" class="brand" aria-label="Journal Trends — home">
+      <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="jt-j-grad" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="28">
+            <stop offset="0%"   stop-color="#f7b731"/>
+            <stop offset="60%"  stop-color="#f7b731"/>
+            <stop offset="60%"  stop-color="#2ea8f5"/>
+            <stop offset="100%" stop-color="#2ea8f5"/>
+          </linearGradient>
+          <linearGradient id="jt-t-grad" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="28">
+            <stop offset="0%"   stop-color="#f7b731"/>
+            <stop offset="40%"  stop-color="#f7b731"/>
+            <stop offset="40%"  stop-color="#2ea8f5"/>
+            <stop offset="100%" stop-color="#2ea8f5"/>
+          </linearGradient>
+        </defs>
+        <!-- J: stem + bottom-left foot -->
+        <g fill="url(#jt-j-grad)">
+          <rect x="8"  y="4"  width="6"  height="24" rx="1"/>
+          <rect x="2"  y="22" width="12" height="6"  rx="1"/>
+        </g>
+        <!-- T: cap + centred stem -->
+        <g fill="url(#jt-t-grad)">
+          <rect x="18" y="4" width="16" height="6"  rx="1"/>
+          <rect x="23" y="4" width="6"  height="24" rx="1"/>
+        </g>
+      </svg>
+      <!-- Structural divs (not spans) so the wordmark and tagline natively
+           stack vertically — independent of CSS state. Inline colour styles
+           on the JT spans guarantee the right hue even with a stale cached
+           stylesheet; sizes live in CSS so they can respond to viewport. -->
+      <div class="brand-text">
+        <div class="brand-name">
+          <span class="brand-journal" style="color:#2ea8f5">Journal</span><span class="brand-trends" style="color:#f7b731">Trends</span>
+        </div>
+        <div class="brand-tagline">Choose journals wisely.</div>
+      </div>
+    </a>
+    <span class="topbar-spacer"></span>
+    <button class="topbar-link" id="nav-about" type="button">About</button>
+  </nav>
+
+  <header class="app-header">
+    <h1>Publication trends for any academic journal</h1>
+    <p class="subtitle">
+      Paste an ISSN. The page fetches publication metadata from
+      <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>
+      and renders country, institution, author, and
+      <a href="https://www.irit.fr/~Guillaume.Cabanac/problematic-paper-screener" target="_blank" rel="noopener">Problematic Paper Screener</a>
+      flag trends — all in your browser.
+    </p>
+  </header>
+
+<!-- ── About modal (opened from menu) ────────────────────────────── -->
+  <div class="modal-backdrop" id="about-modal" role="dialog" aria-modal="true" aria-labelledby="about-title">
+    <div class="modal modal-wide">
+      <h2 id="about-title">About journal-trends</h2>
+
+      <p>
+        <strong>journal-trends</strong> is a small, free, open-data tool that
+        visualises publication-trend statistics for any academic journal indexed
+        in <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>.
+        Paste an ISSN and the page fetches the journal's publication metadata
+        from OpenAlex and renders interactive country, institution, author,
+        and Problematic-Paper-Screener (PPS) flag trends.
+      </p>
+
+      <h3>How it works</h3>
+      <ul class="about-list">
+        <li>The browser hits the OpenAlex API directly to fetch the journal's
+            works (a few seconds for small journals, longer for very large ones).</li>
+        <li>A small companion backend caches the rolled-up aggregations per
+            ISSN so subsequent visitors get the same view instantly.</li>
+        <li>The backend also joins per-paper DOIs against a copy of the
+            Problematic Paper Screener dataset and stores per-journal PPS
+            roll-ups alongside the OpenAlex aggregation.</li>
+        <li>Loaded journals deep-link via <code>?issn=&lt;issn&gt;</code> in the
+            URL — bookmark or share the link.</li>
+      </ul>
+
+      <h3>Data sources &amp; citations</h3>
+      <p>
+        <strong>Publication data — <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a></strong><br>
+        <span class="muted">Priem, J., Piwowar, H., &amp; Orr, R. (2022). OpenAlex:
+        A fully-open index of scholarly works, authors, venues, institutions,
+        and concepts. ArXiv.
+        <a href="https://arxiv.org/abs/2205.01833" target="_blank" rel="noopener">arxiv.org/abs/2205.01833</a></span>
+      </p>
+      <p>
+        <strong>Problematic-paper flags — <a href="https://dbrech.irit.fr/pls/apex/f?p=9999:1" target="_blank" rel="noopener">The Problematic Paper Screener</a></strong><br>
+        <span class="muted">Cabanac, G., Labbé, C., &amp; Magazinov, A. (2022).
+        The 'Problematic Paper Screener' automatically selects suspect
+        publications for post-publication (re)assessment. arXiv.
+        <a href="https://arxiv.org/abs/2210.04895" target="_blank" rel="noopener">arxiv.org/abs/2210.04895</a></span>
+      </p>
+
+      <h3>Disclaimer</h3>
+      <p class="disclaimer">
+        This site is based on third-party data — primarily
+        <strong>OpenAlex</strong>, a community-maintained open dataset that may
+        contain inaccuracies, omissions, or out-of-date records — and on the
+        Problematic Paper Screener, whose flags are best-effort indicators of
+        suspect publications. <strong>A flag is not proof of misconduct, and
+        the absence of a flag is not proof of correctness.</strong> The
+        information shown here is provided for research and educational
+        purposes only. We make <strong>no warranty</strong> as to its accuracy,
+        completeness, or fitness for any purpose, and accept <strong>no
+        responsibility or liability</strong> for any decisions or conclusions
+        drawn from the information presented.
+      </p>
+
+      <div class="modal-actions">
+        <button class="btn primary" id="about-close-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ISSN input -->
+  <div class="search-wrap">
+    <div class="search-row">
+      <input
+        type="text"
+        id="search-input"
+        class="search-input"
+        placeholder="Enter ISSN (e.g. 0034-6861 — Reviews of Modern Physics)"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Journal ISSN">
+      <button class="btn primary" id="search-lookup-btn">Lookup</button>
+    </div>
+    <div class="error hidden" id="issn-error" style="margin-top:10px"></div>
+    <div class="autocomplete-list" id="autocomplete-list" role="listbox"></div>
+  </div>
+
+  <!-- Selected source banner -->
+  <div class="selected-source" id="selected-source">
+    <div>
+      <div class="name" id="selected-source-name">—</div>
+      <div class="meta" id="selected-source-meta">—</div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="selected-clear-btn">Change</button>
+      <button class="btn primary" id="selected-fetch-btn">Fetch &amp; analyze</button>
+    </div>
+  </div>
+
+  <!-- Scopus indexing card (populated by src/ui/scopus-card.js) -->
+  <div id="scopus-card-host" class="hidden"></div>
+
+  <!-- Error banner -->
+  <div class="error hidden" id="error-banner"></div>
+
+  <!-- Progress -->
+  <div class="progress-wrap" id="progress">
+    <div class="progress-status">
+      <span id="progress-label">Preparing…</span>
+      <span class="pct" id="progress-pct">0%</span>
+    </div>
+    <div class="progress-bar"><div class="progress-bar-fill" id="progress-fill"></div></div>
+  </div>
+
+  <!-- Tabs + chart panels -->
+  <div class="tabs-wrap" id="tabs-wrap">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-tab="country" role="tab">Country trends</button>
+      <button class="tab" data-tab="institution" role="tab">Institution trends</button>
+      <button class="tab" data-tab="author" role="tab">Author trends</button>
+      <button class="tab" data-tab="pps" role="tab">PPS</button>
+    </div>
+
+    <div class="tab-panel active" id="tab-country" role="tabpanel">
+      <div class="controls">
+        <span class="controls-label">View:</span>
+        <button class="btn active" id="country-mode-pct">Stacked %</button>
+        <button class="btn"        id="country-mode-abs">Absolute</button>
+        <button class="btn danger hidden" id="country-clear-pins">✕ Clear pins</button>
+      </div>
+      <div class="legend-wrap" id="country-legend"></div>
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">Country share per year — fractional counting</div>
+          <div class="canvas-wrap"><canvas id="country-bar"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Papers published per year</div>
+          <div class="canvas-wrap"><canvas id="country-line"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="tab-institution" role="tabpanel">
+      <div class="controls">
+        <span class="controls-label">Country:</span>
+        <select class="country-select" id="institution-country"></select>
+        <span class="controls-label" style="margin-left:14px">View:</span>
+        <button class="btn active" id="institution-mode-pct">Stacked %</button>
+        <button class="btn"        id="institution-mode-abs">Absolute</button>
+      </div>
+      <div class="legend-wrap" id="institution-legend"></div>
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">Top 20 institutions per year — stacked, fractional counting</div>
+          <div class="canvas-wrap canvas-wrap-lg"><canvas id="institution-bar"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Top 20 institutions per year — trendlines</div>
+          <div class="canvas-wrap canvas-wrap-lg"><canvas id="institution-line"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="tab-pps" role="tabpanel">
+      <div class="pps-status muted" id="pps-status"></div>
+      <div class="pps-empty hidden" id="pps-empty">
+        <p>This source has no PPS data attached.</p>
+        <p class="muted" style="font-size:0.78rem;margin-top:6px">
+          That happens when the journal was cached before the PPS dataset was loaded
+          on the backend. Re-running a fresh fetch (clear local cache, re-Lookup) will
+          populate it.
+        </p>
+      </div>
+
+      <div class="charts-grid pps-grid hidden" id="pps-grid">
+        <!-- Card 1: flagged share year-on-year -->
+        <div class="card">
+          <div class="card-title">Flagged share, year on year</div>
+          <div class="canvas-wrap canvas-wrap-sm"><canvas id="pps-flagged"></canvas></div>
+        </div>
+
+        <!-- Card 2: detector composition -->
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title">Detector composition, year on year (top 15)</div>
+            <div class="card-controls">
+              <button class="btn active" id="pps-detector-mode-pct">Stacked %</button>
+              <button class="btn"        id="pps-detector-mode-abs">Absolute</button>
+            </div>
+          </div>
+          <div class="legend-wrap" id="pps-detector-legend"></div>
+          <div class="canvas-wrap canvas-wrap-md"><canvas id="pps-detector"></canvas></div>
+        </div>
+
+        <!-- Card 3: country share of flagged papers -->
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title">Country share of flagged papers, year on year (top 15 + Other)</div>
+            <div class="card-controls">
+              <button class="btn active" id="pps-country-mode-pct">Stacked %</button>
+              <button class="btn"        id="pps-country-mode-abs">Absolute</button>
+            </div>
+          </div>
+          <div class="legend-wrap" id="pps-country-legend"></div>
+          <div class="canvas-wrap canvas-wrap-md"><canvas id="pps-country"></canvas></div>
+        </div>
+
+        <!-- Card 4: institution share within country -->
+        <div class="card">
+          <div class="card-header-row">
+            <div class="card-title">Institution share of flagged papers, year on year (top 15 + Other)</div>
+            <div class="card-controls">
+              <span class="controls-label">Country:</span>
+              <select class="country-select" id="pps-institution-country"></select>
+              <button class="btn active" id="pps-institution-mode-pct">Stacked %</button>
+              <button class="btn"        id="pps-institution-mode-abs">Absolute</button>
+            </div>
+          </div>
+          <div class="legend-wrap" id="pps-institution-legend"></div>
+          <div class="canvas-wrap canvas-wrap-lg"><canvas id="pps-institution"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-panel" id="tab-author" role="tabpanel">
+      <div class="controls">
+        <span class="controls-label">Show top:</span>
+        <button class="btn"        data-author-top="10">10</button>
+        <button class="btn active"  data-author-top="20">20</button>
+        <button class="btn"        data-author-top="30">30</button>
+      </div>
+      <div class="legend-wrap" id="author-legend"></div>
+      <div class="card">
+        <div class="card-title">Top authors by paper count — presence counting</div>
+        <div class="canvas-wrap canvas-wrap-lg"><canvas id="author-line"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="tooltip"></div>
+
+  <!-- Ticker + Recently-checked block, near the bottom -->
+  <div class="ticker" id="journals-ticker" aria-live="polite">
+    <span class="ticker-count" id="ticker-journals">—</span>
+    <span class="ticker-label">journals containing</span>
+    <span class="ticker-count" id="ticker-papers">—</span>
+    <span class="ticker-label">papers analyzed using Journal Trends.</span>
+  </div>
+
+  <!-- Recently checked journals (top 5 by updated_at, fetched from backend) -->
+  <section class="recent-wrap hidden" id="recent-wrap" aria-labelledby="recent-title">
+    <div class="recent-title" id="recent-title">Recently checked</div>
+    <div class="recent-list" id="recent-list" role="list"></div>
+  </section>
+
+  <!-- Follow us on LinkedIn for updates -->
+  <div class="follow-us">
+    <span>Follow us on</span>
+    <a class="follow-linkedin"
+       href="https://www.linkedin.com/company/journal-trends/?viewAsMember=true"
+       target="_blank" rel="noopener"
+       aria-label="Follow Journal Trends on LinkedIn">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+        <path fill="#0a66c2"
+              d="M20.5 2h-17A1.5 1.5 0 0 0 2 3.5v17A1.5 1.5 0 0 0 3.5 22h17a1.5 1.5 0 0 0 1.5-1.5v-17A1.5 1.5 0 0 0 20.5 2zM8 19H5v-9h3v9zM6.5 8.25a1.75 1.75 0 1 1 1.8-1.75 1.78 1.78 0 0 1-1.8 1.75zM19 19h-3v-4.74c0-1.42-.6-1.93-1.38-1.93A1.74 1.74 0 0 0 13 14.19a.66.66 0 0 0 0 .14V19h-3v-9h2.9v1.3a3.11 3.11 0 0 1 2.7-1.4c1.55 0 3.36.86 3.36 3.66V19z"/>
+      </svg>
+    </a>
+    <span>for more updates on new features and analysis.</span>
+  </div>
+
+  <!-- ── Visible FAQ — mirrors the FAQPage JSON-LD above so crawlers see ──
+       the same content rendered in the DOM. Native <details> accordions
+       keep the page tidy while remaining crawlable in their collapsed
+       state. Targets common search-engine queries:
+         "who is behind journal trends" / "India Research Watch"
+         "which journal should I publish in"
+         "is journal trends free"
+         "compare journals before submitting"
+         "is this journal predatory"
+         "problematic paper screener" / "PPS flags"
+         "journal trends vs Scopus / Web of Science / Dimensions"        -->
+  <section class="faq" aria-labelledby="faq-title">
+    <h2 class="faq-title" id="faq-title">Common questions</h2>
+
+    <details class="faq-item">
+      <summary>Who is the team behind this?</summary>
+      <p>This is an open-source project led by
+      <a href="https://irw.co.in" target="_blank" rel="noopener">India Research Watch (IRW)</a>
+      and its founder <strong>Achal Agrawal</strong>, part of
+      <em>Nature's 10</em> — the list of people who impacted science the
+      most in 2025. It builds on the expertise of the sleuth community
+      in reading research-integrity signals in journals.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>Which journal should I publish in?</summary>
+      <p>Choosing where to publish is one of the most consequential
+      decisions in academic research. Journal Trends helps you analyze
+      journal trends and visualize any abnormal patterns. Look for
+      healthy contributor diversity, steady (not exploding) growth, and
+      a low PPS flag rate.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>Is Journal Trends free? What is the catch?</summary>
+      <p>Journal Trends is a free, no-signup tool that pulls publication
+      metadata directly from OpenAlex and renders it as interactive
+      charts in your browser. There's no paywall or trial. Every chart
+      can be downloaded as a PNG or shared via a journal-specific URL.
+      There is no catch — it's a community-driven initiative.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>How can I see publication trends for a specific journal?</summary>
+      <p>Paste the journal's <abbr title="International Standard Serial Number">ISSN</abbr>
+      into the search box at the top of this page. The tool fetches the
+      journal's papers from OpenAlex (or uses the backend cache if
+      another visitor has already loaded it) and renders four tabs:
+      <strong>Country trends</strong>, <strong>Institution trends</strong>,
+      <strong>Author trends</strong>, and <strong>Problematic Paper
+      Screener (PPS)</strong> flag breakdowns.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>What is the Problematic Paper Screener (PPS)?</summary>
+      <p>The
+      <a href="https://www.irit.fr/~Guillaume.Cabanac/problematic-paper-screener"
+         target="_blank" rel="noopener">Problematic Paper Screener</a>
+      is a community-maintained project by Cabanac, Labbé and Magazinov
+      (2022) that automatically flags suspect publications using detectors
+      like tortured phrases, citejacking, retraction signals, and
+      <em>feet of clay</em> (clayFeet). Journal Trends overlays PPS flags
+      onto each journal's profile so you can see flag rates over time, the
+      detector mix, and which countries and institutions account for the
+      flagged work.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>Is this journal predatory?</summary>
+      <p>Journal Trends doesn't label journals as "predatory" — the term
+      is contested. But it surfaces three signals that often correlate
+      with predatory practices: a huge increase in publication volume,
+      heavy concentration of papers from a few countries, institutions
+      or authors, and elevated Problematic Paper Screener flag rates.
+      You can interpret the data and reach your own conclusions.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>Which countries publish the most in a given journal?</summary>
+      <p>Each journal page includes a Country trends tab showing
+      year-on-year publication counts and percentages by country, using
+      fractional counting for multi-country papers (each paper splits
+      credit equally between authors' countries). Click any country in
+      the legend to pin its highlight across all charts and the tooltip.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>How is Journal Trends different from Scopus / Web of Science / Dimensions?</summary>
+      <p>Journal Trends is free, open-data, and runs entirely in your
+      browser. It uses
+      <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>
+      (a fully-open scholarly index of 250M+ works) and the Problematic
+      Paper Screener. It is not a replacement for commercial bibliometric
+      databases, but a free complementary tool focused on country,
+      institution and author trends and on integrity signals. Its sole
+      purpose is to help researchers be more informed while choosing
+      journals.</p>
+    </details>
+
+    <details class="faq-item">
+      <summary>Can I share a link to a specific journal?</summary>
+      <p>Yes. Every loaded journal updates the URL to
+      <code>?issn=&lt;issn&gt;</code>. Bookmark or share that URL —
+      opening it auto-loads the same view. Each chart card also has a
+      <strong>Share</strong> button (top-right) that lets you post
+      directly to LinkedIn, X (Twitter), or save the chart image for
+      Instagram.</p>
+    </details>
+  </section>
+
+  <footer class="attributions">
+    <div class="attr-block">
+      <div class="attr-label">Publication data</div>
+      <div class="attr-body">
+        <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>
+        — <span class="attr-cite">
+          Priem, J., Piwowar, H., &amp; Orr, R. (2022). OpenAlex: A fully-open
+          index of scholarly works, authors, venues, institutions, and concepts.
+          ArXiv. <a href="https://arxiv.org/abs/2205.01833"
+          target="_blank" rel="noopener">arxiv.org/abs/2205.01833</a>
+        </span>
+      </div>
+    </div>
+    <div class="attr-block">
+      <div class="attr-label">Problematic-paper flags</div>
+      <div class="attr-body">
+        <a href="https://dbrech.irit.fr/pls/apex/f?p=9999:1"
+          target="_blank" rel="noopener">The Problematic Paper Screener (PPS)</a>
+        — <span class="attr-cite">
+          Cabanac, G., Labbé, C., &amp; Magazinov, A. (2022). The 'Problematic
+          Paper Screener' automatically selects suspect publications for
+          post-publication (re)assessment. arXiv.
+          <a href="https://arxiv.org/abs/2210.04895"
+          target="_blank" rel="noopener">arxiv.org/abs/2210.04895</a>
+        </span>
+      </div>
+    </div>
+    <div class="attr-block disclaimer-block">
+      <div class="attr-label">Disclaimer</div>
+      <div class="attr-body disclaimer">
+        Data is sourced from OpenAlex (a community-maintained open dataset)
+        and the Problematic Paper Screener. Both may contain inaccuracies; PPS
+        flags are indicators, not proof of misconduct. The information here is
+        provided for research and educational purposes only with no warranty.
+        We accept no responsibility or liability for decisions based on it.
+        See <button class="link-btn" id="footer-about-link" type="button">About</button>
+        for the full disclaimer.
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
