@@ -139,8 +139,16 @@ def get_pps_meta(conn: sqlite3.Connection) -> dict | None:
 # ── Scopus dataset helpers (v0.6.0) ───────────────────────────────────────────
 
 def get_scopus_meta(conn: sqlite3.Connection) -> dict | None:
-    """Return current Scopus extension-list metadata, or None if not loaded."""
-    rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    """
+    Return current Scopus extension-list metadata, or None if not loaded.
+    Degrades to None (rather than raising) if the `meta` table is missing
+    entirely — keeps /api/stats serving on a half-migrated DB.
+    """
+    try:
+        rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    except sqlite3.OperationalError as exc:
+        app.logger.warning("scopus meta unavailable (meta table missing?): %s", exc)
+        return None
     if "scopus_version" not in rows:
         return None
     return {
@@ -160,30 +168,41 @@ def lookup_scopus(conn: sqlite3.Connection, issns: Iterable[str]) -> dict:
 
     Multiple ISSNs are tried in order; first hit wins. (A frontend that
     knows both print + electronic ISSNs for a journal can pass both.)
+
+    Degrades gracefully (returns `{source: None, discontinued: None}`) on
+    `sqlite3.OperationalError` so a missing or partially-migrated
+    `scopus_*` table never 500s the whole stats endpoint. This matters
+    after cache.db rollbacks that predate v0.6.0 — the new GET handler
+    keeps working; the frontend simply hides the Scopus card.
     """
+    empty = {"source": None, "discontinued": None}
     issns = [i for i in issns if i]
     if not issns:
-        return {"source": None, "discontinued": None}
+        return empty
 
+    placeholders = ",".join("?" for _ in issns)
     src_row = None
     dis_row = None
-    placeholders = ",".join("?" for _ in issns)
-    src_row = conn.execute(
-        f"""SELECT issn, eissn, source_title, active, coverage
-              FROM scopus_sources
-             WHERE (issn  != '' AND issn  IN ({placeholders}))
-                OR (eissn != '' AND eissn IN ({placeholders}))
-             LIMIT 1""",
-        (*issns, *issns),
-    ).fetchone()
-    dis_row = conn.execute(
-        f"""SELECT issn, eissn, source_title, indexation_change, year
-              FROM scopus_discontinued
-             WHERE (issn  != '' AND issn  IN ({placeholders}))
-                OR (eissn != '' AND eissn IN ({placeholders}))
-             LIMIT 1""",
-        (*issns, *issns),
-    ).fetchone()
+    try:
+        src_row = conn.execute(
+            f"""SELECT issn, eissn, source_title, active, coverage
+                  FROM scopus_sources
+                 WHERE (issn  != '' AND issn  IN ({placeholders}))
+                    OR (eissn != '' AND eissn IN ({placeholders}))
+                 LIMIT 1""",
+            (*issns, *issns),
+        ).fetchone()
+        dis_row = conn.execute(
+            f"""SELECT issn, eissn, source_title, indexation_change, year
+                  FROM scopus_discontinued
+                 WHERE (issn  != '' AND issn  IN ({placeholders}))
+                    OR (eissn != '' AND eissn IN ({placeholders}))
+                 LIMIT 1""",
+            (*issns, *issns),
+        ).fetchone()
+    except sqlite3.OperationalError as exc:
+        app.logger.warning("scopus lookup failed (tables missing?): %s", exc)
+        return empty
 
     return {
         "source":       dict(src_row) if src_row else None,

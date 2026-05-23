@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-05-23
+
+### Fixed
+- **`/api/stats/<issn>` no longer 500s when the `scopus_*` tables are
+  missing.** `lookup_scopus()` and `get_scopus_meta()` now catch
+  `sqlite3.OperationalError` and degrade gracefully — the response
+  simply omits the Scopus data (`scopus: {source: null, discontinued:
+  null}`, `scopus_dataset: null`) and the frontend just hides the
+  Scopus card and the delisted marker. Previously, restoring a pre-
+  v0.6.0 `cache.db` from backup left the new tables absent and
+  500'd every individual journal lookup until the schema was
+  re-applied. Now the endpoint stays up regardless of Scopus-table
+  state.
+- **`scripts/load_scopus.py` actually commits its INSERTs.** The
+  v0.6.0 loader used a generator-backed `executemany` and reported
+  `cur.rowcount` to the meta keys. On the PythonAnywhere
+  Python 3.10 + libsqlite combination this set the meta numbers
+  correctly but left the tables empty after the loader exited.
+  Rewritten to materialise the row list, execute, commit, then
+  `SELECT COUNT(*)` to verify the data actually landed — aborts
+  loudly if parsed-vs-stored counts disagree.
+- Loader also snapshots `stats` + `pps_papers` row counts before and
+  after the run; aborts if either shifts. Hardens against future
+  refactors that might accidentally `DROP`/`DELETE` from a
+  not-meant-to-touch table.
+
+### Notes
+- No schema change. `cache.db` survives the upgrade untouched —
+  drop in the new `app.py` + `scripts/load_scopus.py`, reload Flask,
+  done.
+- Frontend (v0.14.0) is unchanged.
+
 ## [0.6.0] — 2026-05-23
 
 ### Added

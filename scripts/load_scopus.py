@@ -43,33 +43,47 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 def load_sources(conn: sqlite3.Connection, path: Path) -> int:
+    """
+    Materialise rows up front, DELETE + executemany + explicit commit, then
+    SELECT COUNT(*) to verify the data actually landed before returning.
+
+    The earlier generator-backed executemany pattern set the meta count from
+    `cur.rowcount` but on at least one Python/SQLite combination (PA's
+    3.10 + libsqlite) left the table empty after the loader exited. The
+    materialise + per-step commit + post-commit count avoids that whole
+    class of "looked like it worked but didn't" silent failures.
+    """
     if not path.exists():
         raise SystemExit(f"missing {path}")
-    n = 0
     with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-        r = csv.DictReader(f)
-        conn.execute("DELETE FROM scopus_sources")
-        cur = conn.cursor()
-        cur.executemany(
-            """INSERT INTO scopus_sources
-                 (issn, eissn, source_title, active, coverage)
-               VALUES (?, ?, ?, ?, ?)""",
-            (
-                (row["issn"], row["eissn"], row["source_title"], row["active"], row["coverage"])
-                for row in r
-            ),
+        rows = [
+            (row["issn"], row["eissn"], row["source_title"], row["active"], row["coverage"])
+            for row in csv.DictReader(f)
+        ]
+    print(f"  sources CSV:        parsed {len(rows)} rows from {path.name}")
+
+    conn.execute("DELETE FROM scopus_sources")
+    conn.executemany(
+        """INSERT INTO scopus_sources
+             (issn, eissn, source_title, active, coverage)
+           VALUES (?, ?, ?, ?, ?)""",
+        rows,
+    )
+    conn.commit()  # explicit so the verification SELECT below sees the data
+    n = conn.execute("SELECT COUNT(*) FROM scopus_sources").fetchone()[0]
+    print(f"  scopus_sources:     {n} rows in DB after commit")
+    if n != len(rows):
+        raise SystemExit(
+            f"row-count mismatch after commit: parsed {len(rows)} but DB has {n} — abort"
         )
-        n = cur.rowcount
     return n
 
 
 def load_discontinued(conn: sqlite3.Connection, path: Path) -> int:
+    """Same bulletproof pattern as load_sources — see its docstring."""
     if not path.exists():
         raise SystemExit(f"missing {path}")
     with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-        r = csv.DictReader(f)
-        conn.execute("DELETE FROM scopus_discontinued")
-        cur = conn.cursor()
         rows = [
             (
                 row["issn"],
@@ -78,15 +92,25 @@ def load_discontinued(conn: sqlite3.Connection, path: Path) -> int:
                 row["indexation_change"],
                 int(row["year"]) if (row["year"] or "").isdigit() else None,
             )
-            for row in r
+            for row in csv.DictReader(f)
         ]
-        cur.executemany(
-            """INSERT INTO scopus_discontinued
-                 (issn, eissn, source_title, indexation_change, year)
-               VALUES (?, ?, ?, ?, ?)""",
-            rows,
+    print(f"  discontinued CSV:   parsed {len(rows)} rows from {path.name}")
+
+    conn.execute("DELETE FROM scopus_discontinued")
+    conn.executemany(
+        """INSERT INTO scopus_discontinued
+             (issn, eissn, source_title, indexation_change, year)
+           VALUES (?, ?, ?, ?, ?)""",
+        rows,
+    )
+    conn.commit()
+    n = conn.execute("SELECT COUNT(*) FROM scopus_discontinued").fetchone()[0]
+    print(f"  scopus_discontinued: {n} rows in DB after commit")
+    if n != len(rows):
+        raise SystemExit(
+            f"row-count mismatch after commit: parsed {len(rows)} but DB has {n} — abort"
         )
-        return len(rows)
+    return n
 
 
 def write_meta(conn: sqlite3.Connection, version: str,
@@ -122,15 +146,34 @@ def main():
     conn.execute("PRAGMA journal_mode=WAL")
     try:
         ensure_schema(conn)
-        with conn:
-            n_src = load_sources(conn, sources_path)
-            n_dis = load_discontinued(conn, discontinued_path)
-            write_meta(conn, version, n_src, n_dis)
+
+        # Snapshot the row counts of tables we MUST NOT touch — fail loud
+        # if any of them shift while we're loading. Belt-and-braces against
+        # an accidental DROP/DELETE in some future refactor of this script.
+        def _count(table):
+            if not conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,)
+            ).fetchone():
+                return None
+            return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+        before = {t: _count(t) for t in ("stats", "pps_papers")}
+        print(f"  before (untouched): {before}")
+
+        n_src = load_sources(conn, sources_path)
+        n_dis = load_discontinued(conn, discontinued_path)
+        write_meta(conn, version, n_src, n_dis)
+        conn.commit()
+
+        after = {t: _count(t) for t in ("stats", "pps_papers")}
+        print(f"  after  (untouched): {after}")
+        if before != after:
+            raise SystemExit(
+                f"untouched table counts changed: {before} -> {after} — abort"
+            )
     finally:
         conn.close()
 
-    print(f"  scopus_sources:       {n_src:>6} rows")
-    print(f"  scopus_discontinued:  {n_dis:>6} rows")
     print(f"  meta version:         {version}")
 
 
