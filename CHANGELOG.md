@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-05-23
+
+### Added
+- **Scopus extension-list ingestion.** Two new tables track the monthly
+  Elsevier list:
+  - `scopus_sources(issn, eissn, source_title, active, coverage)`
+    with partial indices on `issn` and `eissn` (one per column, skipping
+    empty strings).
+  - `scopus_discontinued(issn, eissn, source_title, indexation_change, year)`
+    with the same index pair.
+  - New `meta` keys: `scopus_version`, `scopus_sources_count`,
+    `scopus_discontinued_count`, `scopus_loaded_at`.
+- **`scripts/build_scopus.py`** — strips the monthly
+  `ext_list_<Mon>_<Year>.xlsx` (Scopus Sources + Discontinued Titles
+  sheets) into two compact gzipped CSVs under `data/`. ISSNs are
+  normalised to canonical `XXXX-XXXX` form; literal `"None"` strings
+  treated as empty; rows lacking *both* ISSN and EISSN are skipped.
+- **`scripts/load_scopus.py`** — bulk-loads the gzipped CSVs into the
+  two tables (atomic replace) and writes the meta keys.
+- **`/api/stats/<issn>` GET now joins Scopus data** into the response
+  as a new `scopus: { source, discontinued }` block (each may be
+  `null`). Match rule: queried ISSN tried against both `issn` and
+  `eissn` columns in each table. Optional `?also=<csv>` query param
+  lets the frontend pass extra ISSNs (e.g. OpenAlex's `issn_l` and
+  alternates) so a print/electronic mismatch still resolves the
+  right Scopus row.
+- Response also includes a `scopus_dataset` field (analogous to
+  `pps_dataset`) carrying the loaded snapshot version + counts so the
+  UI can show data provenance.
+
+### Notes
+- **Live-lookup design** — no per-journal backfill needed for the
+  ~155 already-cached entries; the Scopus tables sit independent of
+  `stats` and the join runs on every GET. New monthly snapshots are
+  applied by re-running `build_scopus.py` + `load_scopus.py`.
+- The frontend uses `indexation_change == 'Discontinuation'` (not
+  `'Journal change policy'`) to decide whether to draw the orange
+  "Delisted by Scopus" marker on its chart axes — both row types are
+  exposed via the API; the marker decision is a presentation concern.
+- Paired with frontend v0.14.0.
+
 ## [0.5.1] — 2026-05-15
 
 ### Changed

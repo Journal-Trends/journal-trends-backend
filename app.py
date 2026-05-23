@@ -25,15 +25,28 @@ persisted — only the rolled-up `pps_aggregation` is kept.
 Storage
 -------
 SQLite (single file `cache.db` next to this script).
-  - `stats`       — one row per ISSN (OpenAlex agg + optional PPS agg).
-  - `pps_papers`  — the master PPS dataset, loaded by scripts/load_pps.py.
-  - `meta`        — global key/value (pps_version, pps_count, pps_loaded_at).
+  - `stats`                — one row per ISSN (OpenAlex agg + optional PPS agg).
+  - `pps_papers`           — the master PPS dataset, loaded by scripts/load_pps.py.
+  - `scopus_sources`       — Elsevier Scopus extension list (loaded monthly
+                             by scripts/load_scopus.py). Joined into
+                             /api/stats responses as `scopus.source`.
+  - `scopus_discontinued`  — same source, list of discontinued / policy-change
+                             titles. Joined as `scopus.discontinued`. The
+                             frontend marks the year on its country/institution/
+                             PPS charts when `indexation_change` is the literal
+                             'Discontinuation' (not 'Journal change policy').
+  - `meta`                 — global key/value (pps_version, pps_count,
+                             pps_loaded_at, scopus_version,
+                             scopus_sources_count, scopus_discontinued_count,
+                             scopus_loaded_at).
 
 Run locally
 -----------
     pip install -r requirements.txt
-    python scripts/load_pps.py path/to/slim.csv.gz     # one-time
-    python app.py                                       # serves on :5000
+    python scripts/load_pps.py path/to/slim.csv.gz                # one-time
+    python scripts/build_scopus.py path/to/ext_list_<Mon>_<Y>.xlsx
+    python scripts/load_scopus.py                                  # monthly
+    python app.py                                                  # serves on :5000
 
 Deploy notes are in README.md.
 """
@@ -120,6 +133,61 @@ def get_pps_meta(conn: sqlite3.Connection) -> dict | None:
         "version":   rows.get("pps_version"),
         "count":     int(rows.get("pps_count") or 0),
         "loaded_at": int(rows.get("pps_loaded_at") or 0),
+    }
+
+
+# ── Scopus dataset helpers (v0.6.0) ───────────────────────────────────────────
+
+def get_scopus_meta(conn: sqlite3.Connection) -> dict | None:
+    """Return current Scopus extension-list metadata, or None if not loaded."""
+    rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    if "scopus_version" not in rows:
+        return None
+    return {
+        "version":            rows.get("scopus_version"),
+        "sources_count":      int(rows.get("scopus_sources_count") or 0),
+        "discontinued_count": int(rows.get("scopus_discontinued_count") or 0),
+        "loaded_at":          int(rows.get("scopus_loaded_at") or 0),
+    }
+
+
+def lookup_scopus(conn: sqlite3.Connection, issns: Iterable[str]) -> dict:
+    """
+    Look up Scopus rows for the supplied ISSNs (already normalised to
+    XXXX-XXXX form). Matches a row when the queried ISSN appears in either
+    `issn` or `eissn`. Returns ``{source, discontinued}`` — either may be
+    None if no row matches.
+
+    Multiple ISSNs are tried in order; first hit wins. (A frontend that
+    knows both print + electronic ISSNs for a journal can pass both.)
+    """
+    issns = [i for i in issns if i]
+    if not issns:
+        return {"source": None, "discontinued": None}
+
+    src_row = None
+    dis_row = None
+    placeholders = ",".join("?" for _ in issns)
+    src_row = conn.execute(
+        f"""SELECT issn, eissn, source_title, active, coverage
+              FROM scopus_sources
+             WHERE (issn  != '' AND issn  IN ({placeholders}))
+                OR (eissn != '' AND eissn IN ({placeholders}))
+             LIMIT 1""",
+        (*issns, *issns),
+    ).fetchone()
+    dis_row = conn.execute(
+        f"""SELECT issn, eissn, source_title, indexation_change, year
+              FROM scopus_discontinued
+             WHERE (issn  != '' AND issn  IN ({placeholders}))
+                OR (eissn != '' AND eissn IN ({placeholders}))
+             LIMIT 1""",
+        (*issns, *issns),
+    ).fetchone()
+
+    return {
+        "source":       dict(src_row) if src_row else None,
+        "discontinued": dict(dis_row) if dis_row else None,
     }
 
 
@@ -437,8 +505,20 @@ def get_stats(issn):
     # PPS columns may be NULL for entries cached before a PPS dataset was loaded.
     pps_agg = json.loads(row["pps_aggregation"]) if row["pps_aggregation"] else None
 
+    # Optional extra ISSNs from the frontend (?also=A,B) — typically the
+    # OpenAlex issn_l + alternate ISSNs for the same source, so a paste-of-
+    # print-ISSN still resolves a Scopus row registered under the electronic
+    # form (or vice versa). Silently dropped if any look invalid.
+    extra_issns = []
+    for raw in (request.args.get("also") or "").split(","):
+        n = normalize_issn(raw)
+        if n:
+            extra_issns.append(n)
+
     with get_db() as conn:
-        pps_meta_now = get_pps_meta(conn)
+        pps_meta_now    = get_pps_meta(conn)
+        scopus_meta_now = get_scopus_meta(conn)
+        scopus          = lookup_scopus(conn, [norm, *extra_issns])
 
     return jsonify({
         "issn":             row["issn"],
@@ -455,6 +535,11 @@ def get_stats(issn):
         # Current dataset metadata so the UI can show whether the cached PPS agg
         # is from an older dataset version (we don't auto-recompute in v0.3.0).
         "pps_dataset":      pps_meta_now,
+        # Scopus extension-list join (v0.6.0). `source` and `discontinued` may
+        # each be null. The frontend's "Delisted by Scopus" chart marker should
+        # fire only when scopus.discontinued.indexation_change == 'Discontinuation'.
+        "scopus":           scopus,
+        "scopus_dataset":   scopus_meta_now,
     })
 
 
