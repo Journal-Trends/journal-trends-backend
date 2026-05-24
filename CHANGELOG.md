@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] — 2026-05-24
+
+### Fixed
+- **Re-synced `templates/journal.html` from the v0.15.2 frontend**
+  which fixes the three relative asset paths
+  (`src/style/theme.css`, `src/style/main.css`, `src/main.js`) to
+  absolute form. With the old template, every `/journal/<slug>-<issn>`
+  response told the browser to fetch
+  `<host>/journal/<slug>-<issn>/src/style/main.css` (404 — Netlify
+  doesn't have that path), so the prerendered pages rendered without
+  CSS or JS.
+
+### Notes
+- `app.py` unchanged — only the cached template changed. After
+  redeploy the in-memory template cache reloads on first request.
+- Paired with frontend v0.15.2 (the source of truth for the template).
+
 ## [0.7.0] — 2026-05-23
 
 ### Added

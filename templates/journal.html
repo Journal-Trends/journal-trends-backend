@@ -197,8 +197,11 @@
   <link rel="preconnect" href="https://api.openalex.org" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 
-  <link rel="stylesheet" href="src/style/theme.css">
-  <link rel="stylesheet" href="src/style/main.css">
+  <!-- Absolute paths (leading slash) so the stylesheet resolves correctly on
+       sub-path URLs like /journal/<slug>-<issn>. Relative paths would
+       become /journal/<slug>-<issn>/src/style/main.css and 404. -->
+  <link rel="stylesheet" href="/src/style/theme.css">
+  <link rel="stylesheet" href="/src/style/main.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -674,6 +677,8 @@
     </div>
   </footer>
 
-  <script type="module" src="src/main.js"></script>
+  <!-- Absolute path so the SPA module loads correctly on sub-path URLs
+       (e.g. /journal/<slug>-<issn>). -->
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>
