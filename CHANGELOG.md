@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-05-25
+
+### Changed
+- **`FRONTEND_BASE_URL` switched from `https://journaltrends.netlify.app`
+  to `https://journaltrends.com`**. This single constant drives:
+    - `/sitemap.xml` — emits `journaltrends.com/journal/<slug>-<issn>`
+      URLs instead of the old netlify.app form
+    - `render_journal_html()` — `<link rel="canonical">`, `og:url`,
+      `og:image`, `twitter:image` substitutions all point at the new
+      domain (so crawlers + social-card scrapers see one canonical URL)
+- **OG-thumbnail footer text** in `render_country_thumbnail()` shows
+  `journaltrends.com` instead of `journaltrends.netlify.app`.
+- **`templates/journal.html` re-synced** with the frontend v0.16.1
+  index.html (which also has the URL updates baked into the static
+  head section).
+
+### Notes
+- No DB schema change. No data migration. cache.db untouched.
+- Paired with frontend v0.16.1 (Netlify `.netlify.app` -> `.com`
+  redirect rule + hardcoded-URL sweep).
+
 ## [0.8.0] — 2026-05-25
 
 ### Added

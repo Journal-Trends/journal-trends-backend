@@ -21,7 +21,7 @@
   <meta name="author" content="ach4l">
   <meta name="theme-color" content="#0d1117">
   <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large,max-video-preview:-1">
-  <link rel="canonical" href="https://journaltrends.netlify.app/">
+  <link rel="canonical" href="https://journaltrends.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 
   <!-- ── Open Graph (Facebook, LinkedIn, Slack, etc.) ─────────────── -->
@@ -29,8 +29,8 @@
   <meta property="og:site_name" content="journal-trends">
   <meta property="og:title" content="Journal Trends — Where Should I Publish? Free Journal Statistics &amp; PPS Flags">
   <meta property="og:description" content="Compare academic journals before you submit. Country, institution and author publication trends, year-on-year growth, and Problematic Paper Screener flag rates — paste an ISSN, get interactive charts.">
-  <meta property="og:url" content="https://journaltrends.netlify.app/">
-  <meta property="og:image" content="https://journaltrends.netlify.app/og-image.png">
+  <meta property="og:url" content="https://journaltrends.com/">
+  <meta property="og:image" content="https://journaltrends.com/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Journal Trends — free interactive publication-trend explorer for academic journals">
@@ -40,7 +40,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Journal Trends — Where Should I Publish?">
   <meta name="twitter:description" content="Free journal statistics — country, institution, author trends + PPS integrity flags for any academic journal. Paste an ISSN.">
-  <meta name="twitter:image" content="https://journaltrends.netlify.app/og-image.png">
+  <meta name="twitter:image" content="https://journaltrends.com/og-image.png">
 
   <!-- ── JSON-LD structured data (helps Google rich snippets and AI agents) ── -->
   <script type="application/ld+json">
@@ -55,7 +55,7 @@
       "OpenAlex Journal Statistics",
       "Free Journal Analysis Tool"
     ],
-    "url": "https://journaltrends.netlify.app/",
+    "url": "https://journaltrends.com/",
     "description": "Free, browser-based tool to compare academic journals before you submit. Country, institution and author publication trends, year-on-year growth, and Problematic Paper Screener (PPS) integrity-flag rates for any journal indexed in OpenAlex. Helps researchers decide where to publish, spot fast-growing journals, and check journal integrity signals.",
     "applicationCategory": "EducationalApplication",
     "applicationSubCategory": "Scientometrics, Bibliometrics, Research Integrity, Journal Selection",
@@ -78,7 +78,7 @@
       "@type": "SearchAction",
       "target": {
         "@type": "EntryPoint",
-        "urlTemplate": "https://journaltrends.netlify.app/?issn={issn}"
+        "urlTemplate": "https://journaltrends.com/?issn={issn}"
       },
       "query-input": "required name=issn"
     },
@@ -105,8 +105,8 @@
     "@context": "https://schema.org",
     "@type": "Organization",
     "name": "Journal Trends",
-    "url": "https://journaltrends.netlify.app/",
-    "logo": "https://journaltrends.netlify.app/favicon.svg",
+    "url": "https://journaltrends.com/",
+    "logo": "https://journaltrends.com/favicon.svg",
     "sameAs": [
       "https://www.linkedin.com/company/journal-trends/"
     ],
@@ -147,7 +147,7 @@
         "name": "How can I see publication trends for a specific journal?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Paste the journal's ISSN into the search box on journaltrends.netlify.app. The tool fetches the journal's papers from OpenAlex (or uses the backend cache if another visitor has already loaded it) and renders four tabs: Country trends, Institution trends, Author trends, and Problematic Paper Screener (PPS) flag breakdowns."
+          "text": "Paste the journal's ISSN into the search box on journaltrends.com. The tool fetches the journal's papers from OpenAlex (or uses the backend cache if another visitor has already loaded it) and renders four tabs: Country trends, Institution trends, Author trends, and Problematic Paper Screener (PPS) flag breakdowns."
         }
       },
       {
@@ -332,10 +332,10 @@
         type="text"
         id="search-input"
         class="search-input"
-        placeholder="Enter ISSN (e.g. 0034-6861 — Reviews of Modern Physics)"
+        placeholder="Type journal name or ISSN (e.g. Nature, 0028-0836)"
         autocomplete="off"
         spellcheck="false"
-        aria-label="Journal ISSN">
+        aria-label="Journal name or ISSN">
       <button class="btn primary" id="search-lookup-btn">Lookup</button>
     </div>
     <div class="error hidden" id="issn-error" style="margin-top:10px"></div>

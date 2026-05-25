@@ -76,7 +76,7 @@ SCHEMA_PATH         = HERE / "schema.sql"
 JOURNAL_TEMPLATE_PATH = HERE / "templates" / "journal.html"
 
 SCHEMA_VERSION      = 1               # bump when frontend aggregation shape changes
-FRONTEND_BASE_URL   = "https://journaltrends.netlify.app"  # used by /sitemap.xml
+FRONTEND_BASE_URL   = "https://journaltrends.com"  # used by /sitemap.xml
 MAX_AGG_BYTES       = 80 * 1024 * 1024  # 80 MB POST body cap (covers AIP-sized paper_meta)
 WORKS_TOLERANCE     = 0.10            # accept if claimed total within ±10% of OpenAlex
 POST_PER_HOUR_PER_IP = 30             # naive per-IP rate limit for POST
@@ -709,7 +709,7 @@ def render_country_thumbnail(row: sqlite3.Row, aggregation: dict) -> bytes:
 
     # ── Footer ───────────────────────────────────────────────────────────────
     footer_y = OG_H - 50
-    url      = "journaltrends.netlify.app"
+    url      = "journaltrends.com"
     draw.text((pad_l, footer_y), url, font=f_footer, fill=OG_MUTED)
     tag      = "Choose journals wisely."
     tag_w    = f_footer.getlength(tag)
