@@ -65,6 +65,8 @@ from xml.sax.saxutils import escape as xml_escape
 import requests
 from flask import Flask, Response, abort, jsonify, make_response, request
 from flask_cors import CORS
+from io import BytesIO
+from PIL import Image, ImageDraw, ImageFont
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -487,6 +489,239 @@ def _build_journal_jsonld(name: str, issn: str, works: int, canonical_url: str) 
             + '</script>')
 
 
+# ── Per-journal OG thumbnail (v0.8.0) ────────────────────────────────────────
+# 1200x630 PNG rendered with PIL: country stacked-bar chart (absolute mode) +
+# Journal Trends brand + journal name. Served at /journal/<slug>-<issn>.png
+# and referenced from the per-journal page's og:image / twitter:image meta
+# tags so LinkedIn / X / Slack / WhatsApp previews show the actual chart
+# instead of the generic site card.
+
+OG_W, OG_H        = 1200, 630
+OG_BG             = (13, 17, 23)         # var(--bg)
+OG_SURF           = (22, 27, 34)         # var(--surface)
+OG_BORDER         = (48, 54, 61)
+OG_TEXT           = (240, 246, 252)
+OG_MUTED          = (139, 148, 158)
+OG_ACCENT_BLUE    = (46, 168, 245)       # brand "Journal" colour
+OG_ACCENT_AMBER   = (247, 183, 49)       # brand "Trends" colour
+OG_OTHER          = (140, 148, 159)      # matches frontend OTHER_COLOR
+
+# Palette mirrors the frontend's src/charts/shared.js PALETTE — keeps the
+# share thumbnail visually consistent with what users see on the live chart.
+OG_PALETTE = [
+    (46, 168, 245), (247, 183, 49), (252, 92, 101), (69, 170, 242),  (165, 94, 234),
+    (38, 222, 129), (253, 150, 68), (235, 59, 90),  (15, 185, 177), (119, 140, 163),
+    (254, 211, 48), (32, 191, 107), (136, 84, 208), (75, 123, 236), (231, 76, 60),
+    (230, 126, 34), (26, 188, 156), (52, 152, 219), (155, 89, 182), (243, 156, 18),
+]
+
+OG_THUMB_TOP_COUNTRIES = 8   # keep the stack readable at 1200x630
+
+
+def _og_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    """Pick a usable system font on Windows / Linux (PA). Fall back to PIL's
+    bitmap default if none of the candidates are available — keeps the
+    renderer crash-free on minimal images."""
+    candidates = (
+        ["C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf"] if bold
+        else ["C:/Windows/Fonts/segoeui.ttf"]
+    ) + [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold
+        else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/System/Library/Fonts/SFNS.ttf",
+    ]
+    for p in candidates:
+        try:
+            return ImageFont.truetype(p, size)
+        except (OSError, IOError):
+            continue
+    return ImageFont.load_default()
+
+
+def _truncate(text: str, font: ImageFont.FreeTypeFont, max_w: int) -> str:
+    """Truncate `text` with an ellipsis until it fits in `max_w` pixels."""
+    if font.getlength(text) <= max_w:
+        return text
+    ell = "…"
+    while text and font.getlength(text + ell) > max_w:
+        text = text[:-1]
+    return (text.rstrip() + ell) if text else ell
+
+
+def render_country_thumbnail(row: sqlite3.Row, aggregation: dict) -> bytes:
+    """
+    Produce a 1200x630 PNG for the journal's share card. Layout:
+
+        ┌──────────────────────────────────────────────┐
+        │ HEADER:  [JT] Journal Trends                 │  ~110 px
+        │          <Journal name>  · ISSN <issn>       │
+        ├──────────────────────────────────────────────┤
+        │                                              │
+        │   COUNTRY STACKED BAR    ¦   LEGEND          │  ~400 px
+        │   (top 8 + Other, abs)   ¦   (top 8 + Other) │
+        │                                              │
+        ├──────────────────────────────────────────────┤
+        │ FOOTER:  url               summary stats     │  ~120 px
+        └──────────────────────────────────────────────┘
+    """
+    name        = (row["source_name"] or "Untitled journal").strip()
+    issn        = row["issn"]
+    total_works = int(row["total_works"] or 0)
+    years       = aggregation.get("years") or []
+    country     = aggregation.get("country") or {}
+    top_codes   = country.get("topCountries") or []
+    data        = country.get("data") or {}
+
+    img  = Image.new("RGB", (OG_W, OG_H), OG_BG)
+    draw = ImageDraw.Draw(img)
+
+    # ── Header ───────────────────────────────────────────────────────────────
+    f_brand_blue  = _og_font(52, bold=True)
+    f_brand_amber = _og_font(52, bold=True)
+    f_journal     = _og_font(34, bold=True)
+    f_meta        = _og_font(22)
+    f_legend      = _og_font(20)
+    f_axis        = _og_font(18)
+    f_footer      = _og_font(20)
+
+    # Brand wordmark — split-colour "Journal" + "Trends", left side
+    pad_l = 50
+    pad_t = 36
+    blue_text  = "Journal"
+    amber_text = " Trends"
+    draw.text((pad_l, pad_t), blue_text,  font=f_brand_blue,  fill=OG_ACCENT_BLUE)
+    blue_w = f_brand_blue.getlength(blue_text)
+    draw.text((pad_l + blue_w, pad_t), amber_text, font=f_brand_amber, fill=OG_ACCENT_AMBER)
+
+    # Journal name + ISSN — below the wordmark
+    journal_y = pad_t + 64
+    name_fit  = _truncate(name, f_journal, OG_W - pad_l * 2)
+    draw.text((pad_l, journal_y), name_fit, font=f_journal, fill=OG_TEXT)
+    meta_y    = journal_y + 40
+    draw.text((pad_l, meta_y), f"ISSN {issn}  ·  {total_works:,} works  ·  publication trends",
+              font=f_meta, fill=OG_MUTED)
+
+    # Subtle divider below the header
+    div_y = 195
+    draw.line([(pad_l, div_y), (OG_W - pad_l, div_y)], fill=OG_BORDER, width=1)
+
+    # ── Chart area + legend ──────────────────────────────────────────────────
+    chart_x0, chart_y0 = 80,  235
+    chart_x1, chart_y1 = 830, 555
+    chart_w = chart_x1 - chart_x0
+    chart_h = chart_y1 - chart_y0
+
+    # Pick the top-N countries by total, fold the rest into "Other".
+    sorted_codes = [c for c in top_codes if c != "Other"]   # drop the agg's Other
+    totals = country.get("totals") or {}
+    sorted_codes.sort(key=lambda c: -float(totals.get(c, 0)))
+    top_n = sorted_codes[:OG_THUMB_TOP_COUNTRIES]
+    tail  = sorted_codes[OG_THUMB_TOP_COUNTRIES:]
+    series = list(top_n)
+    if tail or "Other" in (top_codes or []):
+        series.append("Other")
+
+    # Aggregate per-year values for plotting.
+    def _vals_for(code):
+        out = []
+        if code == "Other":
+            other_data = data.get("Other") or {}
+            for y in years:
+                v = float(other_data.get(str(y), other_data.get(y, 0)) or 0)
+                for c in tail:
+                    cd = data.get(c) or {}
+                    v += float(cd.get(str(y), cd.get(y, 0)) or 0)
+                out.append(v)
+        else:
+            cd = data.get(code) or {}
+            for y in years:
+                out.append(float(cd.get(str(y), cd.get(y, 0)) or 0))
+        return out
+
+    series_vals = {c: _vals_for(c) for c in series}
+    year_totals = [sum(series_vals[c][i] for c in series) for i in range(len(years))]
+    y_max = max(year_totals) if year_totals else 1
+
+    # Empty-data fallback
+    if not years or y_max <= 0:
+        draw.rectangle([chart_x0, chart_y0, chart_x1, chart_y1], outline=OG_BORDER, width=1)
+        msg = "No publication data"
+        msg_w = f_journal.getlength(msg)
+        draw.text((chart_x0 + (chart_w - msg_w) / 2, chart_y0 + chart_h / 2 - 20),
+                  msg, font=f_journal, fill=OG_MUTED)
+    else:
+        # Background panel for the chart
+        draw.rectangle([chart_x0 - 8, chart_y0 - 8, chart_x1 + 8, chart_y1 + 8],
+                       fill=OG_SURF, outline=OG_BORDER, width=1)
+
+        # Y-axis ticks (3 levels)
+        for frac, lbl_v in ((1.0, y_max), (0.5, y_max / 2), (0.0, 0)):
+            ty = chart_y1 - (chart_h * frac)
+            lbl = (f"{int(lbl_v / 1000)}k" if lbl_v >= 1000 else f"{int(lbl_v)}")
+            draw.line([(chart_x0, ty), (chart_x1, ty)], fill=OG_BORDER, width=1)
+            tw = f_axis.getlength(lbl)
+            draw.text((chart_x0 - tw - 8, ty - 10), lbl, font=f_axis, fill=OG_MUTED)
+
+        # Bars
+        n = len(years)
+        gap = 4 if n <= 20 else 2
+        bar_w = max(2, (chart_w - gap * (n - 1)) / max(n, 1))
+        colour_for = {c: (OG_OTHER if c == "Other" else OG_PALETTE[i % len(OG_PALETTE)])
+                      for i, c in enumerate(series)}
+        for i, y in enumerate(years):
+            bx = chart_x0 + i * (bar_w + gap)
+            stack_top = chart_y1
+            for c in series:
+                v = series_vals[c][i]
+                if v <= 0:
+                    continue
+                seg_h = (v / y_max) * chart_h
+                draw.rectangle(
+                    [bx, stack_top - seg_h, bx + bar_w, stack_top],
+                    fill=colour_for[c],
+                )
+                stack_top -= seg_h
+
+        # X-axis year labels (start, mid, end)
+        if n >= 2:
+            label_idxs = sorted(set([0, n // 2, n - 1]))
+            for i in label_idxs:
+                bx = chart_x0 + i * (bar_w + gap) + bar_w / 2
+                lbl = str(years[i])
+                lw = f_axis.getlength(lbl)
+                draw.text((bx - lw / 2, chart_y1 + 10), lbl, font=f_axis, fill=OG_MUTED)
+
+    # ── Legend (right side) ──────────────────────────────────────────────────
+    leg_x = 870
+    leg_y = chart_y0 - 8
+    leg_dot = 14
+    leg_gap = 28
+    draw.text((leg_x, leg_y), "Countries", font=f_legend, fill=OG_MUTED)
+    leg_y += 28
+    for c in series:
+        col = OG_OTHER if c == "Other" else OG_PALETTE[series.index(c) % len(OG_PALETTE)]
+        draw.rectangle([leg_x, leg_y + 4, leg_x + leg_dot, leg_y + 4 + leg_dot],
+                       fill=col)
+        draw.text((leg_x + leg_dot + 8, leg_y), c, font=f_legend, fill=OG_TEXT)
+        leg_y += leg_gap
+        if leg_y > chart_y1:
+            break
+
+    # ── Footer ───────────────────────────────────────────────────────────────
+    footer_y = OG_H - 50
+    url      = "journaltrends.netlify.app"
+    draw.text((pad_l, footer_y), url, font=f_footer, fill=OG_MUTED)
+    tag      = "Choose journals wisely."
+    tag_w    = f_footer.getlength(tag)
+    draw.text((OG_W - pad_l - tag_w, footer_y), tag,
+              font=f_footer, fill=OG_ACCENT_AMBER)
+
+    # Encode to PNG bytes
+    buf = BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
 # Template is cached at module load — re-deploy/reload Flask if you edit it.
 _JOURNAL_TEMPLATE: str | None = None
 
@@ -553,6 +788,21 @@ def render_journal_html(row: sqlite3.Row) -> str:
 
     html = _sub_one(r'<meta\s+name="twitter:description"\s+content="[^"]*"\s*/?>',
                     f'<meta name="twitter:description" content="{_esc_attr(desc)}">', html)
+
+    # ── Per-journal OG / Twitter thumbnail (v0.8.0) ──────────────────────────
+    # Point the social-share preview at the dynamically rendered country chart
+    # PNG instead of the generic site og-image. Image lives at the same
+    # canonical URL with a `.png` suffix so cache invalidation / sharing is
+    # trivial. Width / height stay at 1200x630 (already in the template).
+    og_image_url = f"{canonical}.png"
+    og_image_alt = (f"Country-stacked publication trends for {name} (ISSN {issn}) "
+                    f"— Journal Trends")
+    html = _sub_one(r'<meta\s+property="og:image"\s+content="[^"]*"\s*/?>',
+                    f'<meta property="og:image" content="{_esc_attr(og_image_url)}">', html)
+    html = _sub_one(r'<meta\s+property="og:image:alt"\s+content="[^"]*"\s*/?>',
+                    f'<meta property="og:image:alt" content="{_esc_attr(og_image_alt)}">', html)
+    html = _sub_one(r'<meta\s+name="twitter:image"\s+content="[^"]*"\s*/?>',
+                    f'<meta name="twitter:image" content="{_esc_attr(og_image_url)}">', html)
 
     # Replace the visible homepage h1 with the journal name. Crawlers + AI
     # agents see the journal name as the primary heading.
@@ -670,26 +920,34 @@ def sitemap_xml():
 @app.route("/journal/<path:slug_issn>")
 def journal_page(slug_issn):
     """
-    SEO-optimised per-journal page. Netlify proxies `/journal/*` here as a
-    rewrite (status 200) so the URL stays on the frontend domain. The
-    response is the frontend's index.html with surgical head substitutions
-    + journal-name <h1>, so crawlers see journal-specific title, meta
-    description, OG cards, and JSON-LD without rendering JS — and the same
-    SPA hydrates on top for human visitors.
+    SEO-optimised per-journal page (HTML) OR the per-journal OG-card
+    thumbnail (PNG, when the path ends with `.png`).
 
-    URL is `/journal/<slug>-<issn>`. If the request's slug differs from the
-    canonical slug for that ISSN, 301 to the canonical form so search
-    engines see one URL per journal.
+    HTML: Netlify proxies `/journal/*` here as a rewrite (status 200) so the
+    URL stays on the frontend domain. The response is the frontend's
+    index.html with surgical head substitutions + journal-name <h1>, so
+    crawlers see journal-specific title, meta description, OG cards, and
+    JSON-LD without rendering JS — and the same SPA hydrates on top for
+    human visitors.
+
+    PNG: 1200x630 country stacked-bar chart + Journal Trends brand +
+    journal name. Referenced from the HTML page's og:image / twitter:image
+    so LinkedIn / X / Slack / WhatsApp previews show the actual chart.
+
+    URL is `/journal/<slug>-<issn>(.png)?`. If the request's slug differs
+    from the canonical slug for that ISSN, 301 to the canonical form so
+    search engines (and social-card scrapers) see one URL per journal.
 
     A bare `/journal/<issn>` (no slug) is also accepted and 301s to the
     canonical slug+issn URL — useful as a stable shortener.
 
-    Returns 404 if the journal isn't in the cache. (Prerendered pages
-    require cached data; uncached journals still work via the home page's
-    OpenAlex fetch + POST flow, after which they get a `/journal/...` URL.)
+    Returns 404 if the journal isn't in the cache.
     """
+    is_png = slug_issn.endswith(".png")
+    bare   = slug_issn[:-4] if is_png else slug_issn
+
     # Extract trailing ISSN
-    m = _ISSN_TAIL_RE.search(slug_issn)
+    m = _ISSN_TAIL_RE.search(bare)
     if not m:
         abort(404)
     issn = normalize_issn(m.group(1))
@@ -697,26 +955,54 @@ def journal_page(slug_issn):
         abort(404)
 
     with get_db() as conn:
-        row = conn.execute(
-            "SELECT issn, source_id, source_name, total_works, updated_at "
-            "FROM stats WHERE issn = ? AND schema_version = ?",
-            (issn, SCHEMA_VERSION),
-        ).fetchone()
+        if is_png:
+            row = conn.execute(
+                "SELECT issn, source_id, source_name, total_works, "
+                "aggregation, updated_at "
+                "FROM stats WHERE issn = ? AND schema_version = ?",
+                (issn, SCHEMA_VERSION),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT issn, source_id, source_name, total_works, updated_at "
+                "FROM stats WHERE issn = ? AND schema_version = ?",
+                (issn, SCHEMA_VERSION),
+            ).fetchone()
     if not row:
         abort(404)
 
-    canonical_path = canonical_journal_path(issn, row["source_name"])
+    canonical_html_path = canonical_journal_path(issn, row["source_name"])
+    canonical_path = canonical_html_path + (".png" if is_png else "")
     requested_path = f"/journal/{slug_issn}"
 
     if requested_path != canonical_path:
         # 301 to canonical. Relative Location so the browser stays on the
-        # same host (Netlify when proxied, PA when hit directly) — no
-        # cross-host bounce.
+        # same host (Netlify when proxied, PA when hit directly).
         resp = make_response("", 301)
         resp.headers["Location"] = canonical_path
         resp.headers["Cache-Control"] = "public, max-age=3600"
         return resp
 
+    # ── PNG branch ───────────────────────────────────────────────────────────
+    if is_png:
+        try:
+            aggregation = json.loads(row["aggregation"])
+            png = render_country_thumbnail(row, aggregation)
+        except Exception as exc:
+            app.logger.exception("OG thumbnail render failed for %s: %s", issn, exc)
+            abort(500, description="thumbnail render failed")
+        return Response(
+            png,
+            mimetype="image/png",
+            # Aggressive edge + browser cache. The chart only changes when
+            # the aggregation does (rare); a stale share preview for an hour
+            # is fine. `must-revalidate` keeps freshness honest after expiry.
+            headers={
+                "Cache-Control": "public, max-age=3600, s-maxage=3600, must-revalidate",
+            },
+        )
+
+    # ── HTML branch (unchanged) ──────────────────────────────────────────────
     html = render_journal_html(row)
     return Response(
         html,

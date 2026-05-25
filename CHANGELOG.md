@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-05-25
+
+### Added
+- **Per-journal OG / Twitter share thumbnails.** New route
+  `GET /journal/<slug>-<issn>.png` renders a 1200×630 PNG with:
+    - Journal Trends brand wordmark (split blue/amber)
+    - Journal name + ISSN + works-count meta line
+    - The country **stacked-bar chart in absolute mode** (top 8
+      countries by total + "Other"), rendered from the cached
+      aggregation. Y-axis ticks (0 / mid / max), x-axis year labels
+      (start / mid / end), legend on the right.
+    - Footer: site URL + "Choose journals wisely." tagline
+  Pure PIL — no matplotlib, no fonts beyond system Segoe UI / DejaVu.
+  ~40 KB per image, ~80–250 ms render time. Cached aggressively
+  (`public, max-age=3600, s-maxage=3600, must-revalidate`).
+- **`render_journal_html()` now sets per-journal `og:image`,
+  `og:image:alt`, and `twitter:image`** pointing at the new PNG URL,
+  so LinkedIn / X / Slack / WhatsApp / Discord previews show the
+  actual chart instead of the generic site card.
+- **Canonical-slug enforcement extended to PNG URLs**: hitting the
+  PNG with a wrong slug 301s to the canonical
+  `/journal/<correct-slug>-<issn>.png`.
+- `Pillow>=10.0` added to `requirements.txt`.
+- **`scripts/build_journal_index.py`** — walks OpenAlex `/sources`
+  (cursor-paginated, polite-pool rate-limited) with a configurable
+  `--min-works` threshold (default 100), dedupes on `issn_l`, sorts
+  by works_count desc, and writes
+  `journal-trends/data/journal_index.json` — a compact
+  `[name, issn, publisher]`-tuple array that the frontend's
+  type-ahead autocomplete loads lazily on first input focus.
+  Re-run monthly (or whenever OpenAlex coverage changes) and commit
+  the result.
+
+### Notes
+- **Paired with frontend v0.16.0** — autocomplete UI + bundled
+  `journal_index.json`. Re-syncing `templates/journal.html` is
+  unnecessary because the og:image substitution happens server-side at
+  HTML render time, not in the static template.
+- Bots-vs-humans behaviour: the same `.png` URL serves both LinkedIn's
+  bot (which reads the og:image tag and fetches it) and the user's
+  browser (which loads the SPA from the HTML page). Single source of
+  truth.
+- Edge cache means a single journal's thumbnail is generated at most
+  once per hour even under heavy share traffic.
+
 ## [0.7.1] — 2026-05-24
 
 ### Fixed
