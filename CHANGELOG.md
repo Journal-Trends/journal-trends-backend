@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-05-25
+
+### Added
+- **`scripts/backfill_aggregations.py`** — retrofits the country
+  'Unknown' bucket AND institution 'Other' bucket onto every cached
+  journal's `stats.aggregation` blob, in a single pass over cache.db.
+  Idempotent — journals that already have the buckets are skipped.
+  Dry-run by default; `--apply` to commit; `--country-only` to skip
+  the institution retrofit if the approximation makes you uneasy.
+
+  **Country 'Unknown' retrofit is EXACT** — derived from the identity
+  `papersPerYear[year] - sum(country.data[*][year]) = papers with no
+  attribution in that year`. Each paper with any country attribution
+  contributes exactly 1.0 to the fractional sum, so the residual is
+  the no-attribution count.
+
+  **Institution 'Other' retrofit is APPROXIMATE** — derived from
+  `papersPerYear[country][year] - sum(top_insts.data[year])` clamped
+  to ≥ 0. Exact for single-country papers; undercounts Other on
+  journals dominated by multi-country collaborations (the per-paper
+  data needed for exact recovery was discarded at aggregation time).
+  Recovering institution Other exactly requires re-scraping from
+  OpenAlex (see `seed_delisted.py` pattern).
+
+  Cheap — runs in seconds on the full cache (no OpenAlex calls).
+  Disk-safe — only modifies in-place; no temporary tables.
+
+### Notes
+- After applying, run `python3 -c "import sqlite3; sqlite3.connect(
+  'cache.db').execute('PRAGMA wal_checkpoint(TRUNCATE)')"` to fold
+  the WAL back into the main DB file (the bulk UPDATEs can leave a
+  ~50-100 MB WAL temporarily).
+
 ## [0.9.0] — 2026-05-25
 
 ### Changed
