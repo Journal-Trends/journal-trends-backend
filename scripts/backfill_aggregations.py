@@ -184,6 +184,14 @@ def main():
     no_changes = 0
     biggest = []  # (issn, name, unknown_total, n_inst_subcharts, total_works)
 
+    # v0.10.0 — commit + checkpoint every CK_EVERY rows so the SQLite WAL
+    # stays tiny throughout the run. Without this, a single final commit
+    # let the WAL grow past PA's 512 MB free-tier disk limit on hosts with
+    # ~800+ cached journals, throwing `OperationalError: disk I/O error`
+    # mid-pass.
+    CK_EVERY = 25
+    pending = 0
+
     for issn, name, total_works, agg_blob in rows:
         try:
             agg = json.loads(agg_blob)
@@ -215,9 +223,16 @@ def main():
                 "UPDATE stats SET aggregation = ?, updated_at = ? WHERE issn = ?",
                 (new_blob, int(time.time()), issn),
             )
+            pending += 1
+            if pending >= CK_EVERY:
+                conn.commit()
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                pending = 0
 
     if args.apply:
-        conn.commit()
+        if pending > 0:
+            conn.commit()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         verb = "Updated"
     else:
         verb = "(dry-run) Would update"

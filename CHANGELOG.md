@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-05-27
+
+### Added
+- **Python aggregator captures `work.type` + content-mix.** `WORK_FIELDS`
+  in `scripts/seed_delisted.py` now includes `type`. For each work the
+  aggregator increments a `content_mix` bucket (lifetime totals) and a
+  `content_mix_by_year` map (per-year per-type counts). Both surface
+  under `summary.contentMix` / `summary.contentMixByYear` in the
+  aggregation blob — consumed by the v0.18.0 frontend's stacked
+  content-mix trends chart on the Country tab.
+- **Re-synced `templates/journal.html`** with the v0.18.0 frontend —
+  picks up the new Blog nav link, updated FAQ entries (Claude Code
+  mention, rewritten shareable-link answer), and removal of the
+  standalone content-mix card. The SEO-prerendered pages served from
+  `GET /journal/<slug>-<issn>` now reflect the latest frontend content.
+- **LICENSE** file (MIT) for the public-release push.
+- **Polished README** for public visibility.
+
+### Fixed
+- **`scripts/backfill_aggregations.py` now commits + WAL-checkpoints
+  every 25 rows** (was: single commit at end of full pass). Without
+  batching, the WAL file grew past PA's 512 MB free-tier disk limit
+  on hosts with ~800+ cached journals, throwing
+  `OperationalError: disk I/O error` mid-pass. This was previously
+  shipped as an inline heredoc workaround during the live debugging
+  session; this commits the same fix to the repo script for future
+  re-runs / monthly maintenance.
+
+### Notes
+- `app.py` is unchanged. cache.db is NOT modified by the deploy.
+- Paired with frontend v0.18.0 (the content-mix trends chart that
+  consumes the new `contentMixByYear` field).
+
 ## [0.9.1] — 2026-05-25
 
 ### Added

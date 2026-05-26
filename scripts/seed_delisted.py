@@ -79,7 +79,7 @@ TOP_COUNTRIES        = 20
 TOP_INSTITUTIONS     = 20
 TOP_AUTHORS          = 30
 SCHEMA_VERSION       = 1    # matches frontend's aggregate/index.js
-WORK_FIELDS          = "id,doi,publication_year,authorships"
+WORK_FIELDS          = "id,doi,publication_year,type,authorships"   # v0.10: type for content-mix
 
 
 # ── Polite-pool token bucket (5 req/sec) ──────────────────────────────────────
@@ -222,6 +222,8 @@ def aggregate(works: list) -> tuple[dict, list[dict]]:
     author_year  = defaultdict(lambda: defaultdict(int))
     author_meta  = {}                                         # id -> {name,total}
     paper_meta   = []
+    content_mix  = {}                                # v0.10: lifetime work.type counts
+    content_mix_by_year = defaultdict(lambda: defaultdict(int))   # v0.10: per-year per-type
 
     for w in works:
         year = w.get("publication_year")
@@ -229,6 +231,17 @@ def aggregate(works: list) -> tuple[dict, list[dict]]:
             continue
         years_set.add(year)
         papers_per_year[year] += 1
+
+        # v0.10 — content-mix bucket. OpenAlex `work.type` is sometimes the
+        # full URL ("https://openalex.org/types/article") and sometimes the
+        # bare token; strip the prefix, lowercase, default to "other".
+        raw_type = w.get("type") or ""
+        type_key = (raw_type.replace("https://openalex.org/types/", "")
+                            .replace("http://openalex.org/types/", "")
+                            or "other").lower()
+        content_mix[type_key] = content_mix.get(type_key, 0) + 1
+        content_mix_by_year[year][type_key] += 1
+
         auths = w.get("authorships") or []
 
         # Author presence (one credit / paper / unique author id)
@@ -358,6 +371,10 @@ def aggregate(works: list) -> tuple[dict, list[dict]]:
             "totalWorks": len(works),
             "uniqueCountries": len(country_totals),
             "uniqueAuthors":  len(author_meta),
+            "contentMix":     content_mix,           # v0.10: lifetime per-type counts
+            "contentMixByYear": {                    # v0.10: per-year per-type counts
+                int(y): dict(t) for y, t in content_mix_by_year.items()
+            },
         },
     }
     return agg, paper_meta
