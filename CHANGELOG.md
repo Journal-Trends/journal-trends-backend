@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-05-25
+
+### Changed
+- **`scripts/slim_pps.py` now drops rows where `Status == 'Genuine'`**
+  at slim time. PPS papers re-reviewed by human curators and marked as
+  legitimate no longer count toward any journal's flag-rate metrics.
+  Falls back gracefully if the source CSV lacks a Status column (logs a
+  warning and keeps all rows).
+- **`scripts/seed_delisted.py` Python aggregator** pushes papers with
+  NO institution / country attribution into a synthetic **'Unknown'**
+  bucket (vs silently dropping them from the country stack). 'Unknown'
+  is excluded from the works-count sort so it always lands at the end
+  of the stack regardless of size, alongside 'Other'. The country
+  stack now sums to total works for every journal.
+
+### Notes
+- **`app.py` is unchanged** in this release. Cache.db is NOT modified
+  by the deploy itself — only by the optional follow-on action below.
+- **To apply the PPS Genuine filter to the live deployment** (optional
+  follow-on):
+    1. Re-run `slim_pps.py` *locally* against your PPS source CSV
+       (don't burn PA CPU on a 190 MB read).
+    2. Upload the new `*.slim.csv.gz` to PA's `~/journal-trends-backend/
+       data/` via the Files tab.
+    3. On PA Bash: `python3 scripts/load_pps.py` — this replaces the
+       `pps_papers` table content. Existing journal `pps_aggregation`
+       snapshots stay as-is by design; only newly-cached journals get
+       the Genuine-filtered counts immediately.
+- **The 'Unknown' country bucket** only appears on aggregations
+  computed with v0.9.0+ logic. Existing cached journals continue to
+  show the silent-drop behaviour until they're re-scraped.
+- Paired with frontend v0.17.0 (Unknown bucket rendering + footnote
+  link to the new blog post + sample placeholder typing animation).
+
 ## [0.8.1] — 2026-05-25
 
 ### Changed

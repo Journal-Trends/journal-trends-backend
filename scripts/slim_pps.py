@@ -30,6 +30,14 @@ from pathlib import Path
 #   "Detectors", "Doi", "Title", "Pubpeerusers", "Pubpeerurl", "Status"
 DOI_COL       = "Doi"
 DETECTORS_COL = "Detectors"
+STATUS_COL    = "Status"
+
+# Status values that mean the paper was re-reviewed and confirmed legitimate
+# despite being initially flagged by a detector. We exclude these rows from
+# the slim export so they don't count toward the journal's flag-rate metrics
+# downstream (a journal shouldn't be penalised for papers that were flagged
+# then exonerated). Case-insensitive match.
+EXCLUDED_STATUSES = {"genuine"}
 
 
 def normalize_doi(raw: str | None) -> str:
@@ -76,7 +84,7 @@ def main() -> int:
     out = args.out or args.src.with_suffix(".slim.csv.gz")
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    written, skipped, dupes = 0, 0, 0
+    written, skipped, dupes, excluded_status = 0, 0, 0, 0
     seen: set[str] = set()
 
     with args.src.open("r", encoding="utf-8", newline="") as fin, \
@@ -87,11 +95,25 @@ def main() -> int:
             print(f"error: source missing '{DOI_COL}' / '{DETECTORS_COL}' columns. "
                   f"Got: {reader.fieldnames}", file=sys.stderr)
             return 3
+        has_status = STATUS_COL in reader.fieldnames
+        if not has_status:
+            print(f"warning: source missing '{STATUS_COL}' column — cannot filter "
+                  f"re-reviewed 'Genuine' rows. All flagged papers will be kept.",
+                  file=sys.stderr)
 
         writer = csv.writer(fout)
         writer.writerow(["doi", "detectors"])
 
         for row in reader:
+            # v0.9.0 — exclude rows the PPS curators have re-reviewed and
+            # marked as legitimate ("Genuine"). These were flagged by a
+            # detector but exonerated by human review, so they shouldn't
+            # count against the journal's flag rate.
+            if has_status:
+                status = (row.get(STATUS_COL) or "").strip().lower()
+                if status in EXCLUDED_STATUSES:
+                    excluded_status += 1
+                    continue
             doi = normalize_doi(row.get(DOI_COL))
             det = normalize_detectors(row.get(DETECTORS_COL))
             if not doi or not det:
@@ -109,10 +131,11 @@ def main() -> int:
     src_kb = args.src.stat().st_size // 1024
     out_kb = out.stat().st_size // 1024
     print(f"\nWrote {out}")
-    print(f"  rows kept:    {written:,}")
-    print(f"  rows skipped: {skipped:,}  (missing/invalid DOI or empty detectors)")
-    print(f"  duplicates:   {dupes:,}")
-    print(f"  size:         {src_kb:,} KB -> {out_kb:,} KB "
+    print(f"  rows kept:        {written:,}")
+    print(f"  rows skipped:     {skipped:,}  (missing/invalid DOI or empty detectors)")
+    print(f"  duplicates:       {dupes:,}")
+    print(f"  excluded Genuine: {excluded_status:,}  (Status column marked re-reviewed legitimate)")
+    print(f"  size:             {src_kb:,} KB -> {out_kb:,} KB "
           f"({(out_kb / max(1, src_kb)) * 100:.1f}%)")
     return 0
 
