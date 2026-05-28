@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-05-28
+
+### Added
+- **Author-affiliation country recovery in the seeder.** Mirror of the
+  frontend's v0.19 `src/aggregate/author-fallback.js`:
+  - New `fetch_authors_by_ids(ids)` — batched `/authors?filter=openalex:A1|A2|…`
+    (50 IDs per request), sharing the polite-pool token bucket + 429/5xx
+    retry behaviour as every other call in `seed_delisted.py`.
+  - New `collect_fallback_candidate_author_ids(works)` — bare author
+    IDs for papers that have authors but no institution attribution.
+  - New `apply_author_fallback(agg, works, authors_data)` — walks each
+    author's `affiliations[]` and credits the paper to any institution
+    whose `years[]` covers the paper's `publication_year`. Mutates
+    `agg.country` in place to add `dataInferred`, `topCountriesInferred`,
+    and `totalsInferred` alongside the existing raw `data` /
+    `topCountries`.
+  - Wired into `seed_one()` between `aggregate(works)` and the PPS
+    aggregation step. Best-effort: if the author batch fails the
+    original aggregation is unchanged and the run continues.
+- **`templates/journal.html` re-synced** with frontend v0.19.0 — picks
+  up the new "Infer Unknown" checkbox, the mobile-nav fixes, the
+  Feedback + GitHub sibling blocks, the License lines, and the FAQ
+  Achal-Agrawal LinkedIn anchor.
+
+### Schema
+- `aggregation.country` gains three additive fields:
+  - `dataInferred:        { code: { year: fractional_count } }`
+  - `topCountriesInferred: [...string]  (sorted; ends with Other/Unknown)`
+  - `totalsInferred:      { code: lifetime_fractional }`
+
+  Schema version stays at **1** — these are pure additions, no breaking
+  changes. Aggregations cached before v0.11 keep working; the frontend's
+  "Infer Unknown" checkbox is hidden when these fields are missing.
+
 ## [0.10.1] — 2026-05-27
 
 ### Changed

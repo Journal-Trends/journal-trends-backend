@@ -194,6 +194,154 @@ def iter_works(source_id: str):
         cursor = (data.get("meta") or {}).get("next_cursor") or None
 
 
+# ── Author-affiliation fallback for the country chart (v0.11) ─────────────────
+# Mirror of journal-trends/src/aggregate/author-fallback.js. Fetch each author
+# in the "papers with authors but no institution attribution" bucket and use
+# their `affiliations[]` history to recover country attribution for years that
+# fall inside an affiliation's `years[]` list.
+
+AUTHORS_BATCH = 50
+AUTHOR_FIELDS = "id,affiliations"
+
+
+def fetch_authors_by_ids(ids: list[str]) -> dict:
+    """Batched /authors lookup, 50 IDs per request. Returns {bare_id: record}."""
+    clean: list[str] = []
+    seen: set[str] = set()
+    for raw in ids:
+        if not raw:
+            continue
+        bid = str(raw).replace("https://openalex.org/", "")
+        if not bid.startswith("A") or bid in seen:
+            continue
+        seen.add(bid)
+        clean.append(bid)
+
+    out: dict[str, dict] = {}
+    for i in range(0, len(clean), AUTHORS_BATCH):
+        chunk = clean[i : i + AUTHORS_BATCH]
+        try:
+            data = get_json(f"{OPENALEX}/authors", {
+                "filter":   "openalex:" + "|".join(chunk),
+                "per_page": AUTHORS_BATCH,
+                "select":   AUTHOR_FIELDS,
+            })
+        except FetchError as e:
+            print(f"      author batch failed (skipped): {e}", flush=True)
+            continue
+        for a in (data.get("results") or []):
+            aid = short_id(a.get("id"))
+            if aid:
+                out[aid] = a
+    return out
+
+
+def collect_fallback_candidate_author_ids(works: list) -> list[str]:
+    """Bare author IDs from papers with authors but no institution signal."""
+    out: set[str] = set()
+    for w in works:
+        if not isinstance(w.get("publication_year"), int):
+            continue
+        auths = w.get("authorships") or []
+        if not auths:
+            continue
+        has_inst = False
+        for a in auths:
+            for inst in (a.get("institutions") or []):
+                if inst.get("country_code") and inst.get("display_name"):
+                    has_inst = True
+                    break
+            if has_inst:
+                break
+        if has_inst:
+            continue
+        for a in auths:
+            aid = (a.get("author") or {}).get("id")
+            if not aid:
+                continue
+            out.add(str(aid).replace("https://openalex.org/", ""))
+    return sorted(out)
+
+
+def apply_author_fallback(agg: dict, works: list, authors_data: dict) -> None:
+    """Mutate `agg.country` in place to add `dataInferred` + `topCountriesInferred`."""
+    country = agg.get("country") or {}
+    years = agg.get("years") or []
+
+    country_year: dict[str, dict[int, float]] = defaultdict(lambda: defaultdict(float))
+    country_totals: dict[str, float] = defaultdict(float)
+
+    for w in works:
+        year = w.get("publication_year")
+        if not isinstance(year, int):
+            continue
+        auths = w.get("authorships") or []
+
+        pairs = set()
+        for a in auths:
+            for inst in (a.get("institutions") or []):
+                cc = inst.get("country_code")
+                nm = inst.get("display_name")
+                if cc and nm:
+                    pairs.add((cc, nm))
+
+        if pairs:
+            countries_on_paper = sorted({cc for cc, _ in pairs})
+        elif not auths:
+            countries_on_paper = ["Unknown"]
+        else:
+            recovered: set[str] = set()
+            for a in auths:
+                aid = (a.get("author") or {}).get("id")
+                if not aid:
+                    continue
+                bare = str(aid).replace("https://openalex.org/", "")
+                ad = authors_data.get(bare)
+                if not ad:
+                    continue
+                for aff in (ad.get("affiliations") or []):
+                    yrs = aff.get("years") or []
+                    if not isinstance(yrs, list) or year not in yrs:
+                        continue
+                    inst = aff.get("institution") or {}
+                    cc = inst.get("country_code")
+                    if cc:
+                        recovered.add(cc)
+            countries_on_paper = sorted(recovered) if recovered else ["Unknown"]
+
+        c_frac = 1.0 / len(countries_on_paper)
+        for cc in countries_on_paper:
+            country_year[cc][year] += c_frac
+            country_totals[cc]     += c_frac
+
+    named = [cc for cc in country_totals if cc != "Unknown"]
+    sorted_named = sorted(named, key=country_totals.get, reverse=True)
+    top  = sorted_named[:TOP_COUNTRIES]
+    tail = sorted_named[TOP_COUNTRIES:]
+    has_unknown = country_totals.get("Unknown", 0) > 0
+
+    data_inferred: dict = {}
+    for cc in top:
+        data_inferred[cc] = {y: round(country_year[cc].get(y, 0), 3) for y in years}
+    if tail:
+        data_inferred["Other"] = {
+            y: round(sum(country_year[cc].get(y, 0) for cc in tail), 3) for y in years
+        }
+    if has_unknown:
+        data_inferred["Unknown"] = {
+            y: round(country_year["Unknown"].get(y, 0), 3) for y in years
+        }
+
+    country["dataInferred"] = data_inferred
+    country["topCountriesInferred"] = (
+        list(top)
+        + (["Other"]   if tail        else [])
+        + (["Unknown"] if has_unknown else [])
+    )
+    country["totalsInferred"] = {cc: round(v, 3) for cc, v in country_totals.items()}
+    agg["country"] = country
+
+
 # ── Aggregator (Python port of journal-trends/src/aggregate/index.js) ─────────
 
 _DOI_RE = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/)?(10\..+)$", re.I)
@@ -509,6 +657,23 @@ def seed_one(conn, target: dict, *, log_writer, run_idx: int, total: int) -> dic
         return _log(log_writer, issn, "openalex_scrape_error", "openalex", 0, t0, str(e))
 
     agg, paper_meta = aggregate(works)
+
+    # 2b) v0.11 author-affiliation fallback — recover country attribution
+    # for the Unknown bucket using each author's affiliation history.
+    # Best-effort: if OpenAlex rate-limits us or the batch fails, the
+    # original aggregation is unchanged.
+    try:
+        candidates = collect_fallback_candidate_author_ids(works)
+        if candidates:
+            print(f"      author-fallback: looking up {len(candidates):,} authors …",
+                  flush=True)
+            authors_data = fetch_authors_by_ids(candidates)
+            apply_author_fallback(agg, works, authors_data)
+            print(f"      author-fallback: applied "
+                  f"({len(agg['country'].get('topCountriesInferred', []))} series).",
+                  flush=True)
+    except Exception as e:
+        print(f"      author-fallback skipped: {e}", flush=True)
 
     # 3) PPS aggregation (best-effort; only if the local table is loaded)
     pps_agg = None

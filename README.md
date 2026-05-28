@@ -1,6 +1,6 @@
 # Journal Trends — backend
 
-Flask + SQLite cache and SEO-prerender backend for **[journaltrends.com](https://journaltrends.com)**. Companion to the frontend repo at **[`india-research-watch/journal-trends`](https://github.com/india-research-watch/journal-trends)**.
+Flask + SQLite cache and SEO-prerender backend for **[journaltrends.com](https://journaltrends.com)**. Companion to the frontend repo at **[`Journal-Trends/journal-trends`](https://github.com/Journal-Trends/journal-trends)**.
 
 A project of [India Research Watch](https://irw.co.in). MIT licensed.
 

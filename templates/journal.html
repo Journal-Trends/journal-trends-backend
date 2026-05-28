@@ -123,7 +123,7 @@
         "name": "Who is the team behind this?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "This is an open-source project led by India Research Watch (IRW) — https://irw.co.in — and its founder Achal Agrawal, part of Nature's 10, the list of people who impacted science the most in 2025. It builds on the expertise of the sleuth community in reading research-integrity signals in journals. Achal maintains the codebase with (more than) a little help from Claude Code (https://claude.com/product/claude-code)."
+          "text": "This is an open-source project led by India Research Watch (IRW) — https://irw.co.in — and its founder Achal Agrawal (https://www.linkedin.com/in/achal-agrawal-phd-42331855/), part of Nature's 10, the list of people who impacted science the most in 2025. It builds on the expertise of the sleuth community in reading research-integrity signals in journals. Achal maintains the codebase with (more than) a little help from Claude Code (https://claude.com/product/claude-code)."
         }
       },
       {
@@ -305,6 +305,15 @@
         <a href="https://arxiv.org/abs/2210.04895" target="_blank" rel="noopener">arxiv.org/abs/2210.04895</a></span>
       </p>
 
+      <h3>License &amp; source code</h3>
+      <p>
+        Journal Trends is free, open-source software released under the
+        <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener">MIT License</a>.
+        The codebase lives at
+        <a href="https://github.com/Journal-Trends" target="_blank" rel="noopener">github.com/Journal-Trends</a>
+        — bug reports, feature requests, and pull requests are welcome.
+      </p>
+
       <h3>Disclaimer</h3>
       <p class="disclaimer">
         This site is based on third-party data — primarily
@@ -348,6 +357,7 @@
     <div>
       <div class="name" id="selected-source-name">—</div>
       <div class="meta" id="selected-source-meta">—</div>
+      <div class="meta last-updated hidden" id="selected-source-updated" title=""></div>
     </div>
     <div class="actions">
       <button class="btn" id="selected-clear-btn">Change</button>
@@ -384,6 +394,11 @@
         <span class="controls-label">View:</span>
         <button class="btn active" id="country-mode-pct">Stacked %</button>
         <button class="btn"        id="country-mode-abs">Absolute</button>
+        <label class="infer-toggle hidden" id="country-infer-toggle"
+               title="Recover country info for Unknown papers using each author's affiliation history">
+          <input type="checkbox" id="country-infer-check" checked>
+          <span>Infer Unknown</span>
+        </label>
         <button class="btn danger hidden" id="country-clear-pins">✕ Clear pins</button>
       </div>
       <div class="legend-wrap" id="country-legend"></div>
@@ -393,7 +408,13 @@
           <div class="canvas-wrap"><canvas id="country-bar"></canvas></div>
         </div>
         <div class="card">
-          <div class="card-title">Papers published per year</div>
+          <div class="card-header-row">
+            <div class="card-title" id="country-line-title">Papers published per year</div>
+            <div class="card-controls">
+              <button class="btn danger hidden" id="mix-clear-pins">✕ Clear pins</button>
+            </div>
+          </div>
+          <div class="legend-wrap hidden" id="mix-legend"></div>
           <div class="canvas-wrap"><canvas id="country-line"></canvas></div>
         </div>
       </div>
@@ -512,19 +533,58 @@
     <div class="recent-list" id="recent-list" role="list"></div>
   </section>
 
-  <!-- Follow us on LinkedIn for updates -->
-  <div class="follow-us">
-    <span>Follow us on</span>
-    <a class="follow-linkedin"
-       href="https://www.linkedin.com/company/journal-trends/?viewAsMember=true"
-       target="_blank" rel="noopener"
-       aria-label="Follow Journal Trends on LinkedIn">
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-        <path fill="#0a66c2"
-              d="M20.5 2h-17A1.5 1.5 0 0 0 2 3.5v17A1.5 1.5 0 0 0 3.5 22h17a1.5 1.5 0 0 0 1.5-1.5v-17A1.5 1.5 0 0 0 20.5 2zM8 19H5v-9h3v9zM6.5 8.25a1.75 1.75 0 1 1 1.8-1.75 1.78 1.78 0 0 1-1.8 1.75zM19 19h-3v-4.74c0-1.42-.6-1.93-1.38-1.93A1.74 1.74 0 0 0 13 14.19a.66.66 0 0 0 0 .14V19h-3v-9h2.9v1.3a3.11 3.11 0 0 1 2.7-1.4c1.55 0 3.36.86 3.36 3.66V19z"/>
-      </svg>
-    </a>
-    <span>for more updates on new features and analysis.</span>
+  <!-- v0.19 — sibling "follow / feedback / contribute" row.
+       Three small CTA blocks that share the same visual treatment as the
+       original LinkedIn block, just laid out side-by-side and wrapped to a
+       second row on narrow viewports. -->
+  <div class="follow-row">
+    <div class="follow-us">
+      <span>Follow us on</span>
+      <a class="follow-linkedin"
+         href="https://www.linkedin.com/company/journal-trends/?viewAsMember=true"
+         target="_blank" rel="noopener"
+         aria-label="Follow Journal Trends on LinkedIn">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+          <path fill="#0a66c2"
+                d="M20.5 2h-17A1.5 1.5 0 0 0 2 3.5v17A1.5 1.5 0 0 0 3.5 22h17a1.5 1.5 0 0 0 1.5-1.5v-17A1.5 1.5 0 0 0 20.5 2zM8 19H5v-9h3v9zM6.5 8.25a1.75 1.75 0 1 1 1.8-1.75 1.78 1.78 0 0 1-1.8 1.75zM19 19h-3v-4.74c0-1.42-.6-1.93-1.38-1.93A1.74 1.74 0 0 0 13 14.19a.66.66 0 0 0 0 .14V19h-3v-9h2.9v1.3a3.11 3.11 0 0 1 2.7-1.4c1.55 0 3.36.86 3.36 3.66V19z"/>
+        </svg>
+      </a>
+      <span>for updates.</span>
+    </div>
+
+    <div class="follow-us">
+      <span>Send us</span>
+      <a class="follow-feedback"
+         href="https://docs.google.com/forms/d/e/1FAIpQLSfFXn89994TW6iv5yI_ghjMpjHxFjaNQk8XdLtg_fw1t__LUQ/viewform"
+         target="_blank" rel="noopener"
+         aria-label="Share feedback via Google Form">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+          <path fill="#26de81"
+                d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H7l-5 4V6c0-1.1.9-2 2-2zm2 4v2h12V8H6zm0 4v2h12v-2H6z"/>
+        </svg>
+      </a>
+      <span>— bug reports, requests, ideas.</span>
+    </div>
+
+    <div class="follow-us">
+      <span>Contribute on</span>
+      <a class="follow-github"
+         href="https://github.com/Journal-Trends"
+         target="_blank" rel="noopener"
+         aria-label="Contribute on GitHub">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+          <path fill="#c9d1d9"
+                d="M12 2C6.48 2 2 6.58 2 12.26c0 4.5 2.87 8.32 6.84 9.67.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.36-3.37-1.36-.45-1.18-1.11-1.5-1.11-1.5-.91-.63.07-.62.07-.62 1.01.07 1.54 1.06 1.54 1.06.9 1.56 2.35 1.11 2.92.85.09-.66.35-1.11.63-1.37-2.22-.26-4.55-1.14-4.55-5.07 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.72 0 0 .84-.27 2.75 1.05A9.4 9.4 0 0 1 12 7.34c.85.005 1.71.12 2.51.34 1.91-1.32 2.75-1.05 2.75-1.05.55 1.42.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.04 10.04 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/>
+        </svg>
+      </a>
+      <span>— pull requests welcome.</span>
+    </div>
+  </div>
+
+  <!-- Project license — visible on the homepage and again in the footer. -->
+  <div class="license-line">
+    Journal Trends is free, open-source software released under the
+    <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener">MIT License</a>.
   </div>
 
   <!-- ── Visible FAQ — mirrors the FAQPage JSON-LD above so crawlers see ──
@@ -545,7 +605,8 @@
       <summary>Who is the team behind this?</summary>
       <p>This is an open-source project led by
       <a href="https://irw.co.in" target="_blank" rel="noopener">India Research Watch (IRW)</a>
-      and its founder <strong>Achal Agrawal</strong>, part of
+      and its founder
+      <a href="https://www.linkedin.com/in/achal-agrawal-phd-42331855/" target="_blank" rel="noopener">Achal Agrawal</a>, part of
       <em>Nature's 10</em> — the list of people who impacted science the
       most in 2025. It builds on the expertise of the sleuth community
       in reading research-integrity signals in journals. Achal maintains
@@ -668,6 +729,15 @@
           <a href="https://arxiv.org/abs/2210.04895"
           target="_blank" rel="noopener">arxiv.org/abs/2210.04895</a>
         </span>
+      </div>
+    </div>
+    <div class="attr-block">
+      <div class="attr-label">License</div>
+      <div class="attr-body">
+        Journal Trends is free, open-source software released under the
+        <a href="https://opensource.org/licenses/MIT" target="_blank" rel="noopener">MIT License</a>.
+        Source code:
+        <a href="https://github.com/Journal-Trends" target="_blank" rel="noopener">github.com/Journal-Trends</a>.
       </div>
     </div>
     <div class="attr-block disclaimer-block">
